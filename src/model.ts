@@ -1,15 +1,36 @@
-export const COLUMNS = "ABCDEFGHI".split("");
-export const ROWS = 7;
+export const COLUMNS = "ABCDEFGHIJKLMNOP".split("");
+export const MIN_GRID_SIZE = 4;
+export const MAX_GRID_SIZE = COLUMNS.length;
+export const DEFAULT_GRID = { columns: 9, rows: 7 } as const;
+
+export type Grid = { columns: number; rows: number };
+
+export function sectorIds(grid: Grid) {
+  return Array.from({ length: grid.rows }, (_, row) =>
+    COLUMNS.slice(0, grid.columns).map((column) => column + (row + 1)),
+  ).flat();
+}
+
+export function containsSector(grid: Grid, id: string) {
+  const row = Number(id.slice(1));
+  const column = COLUMNS.indexOf(id[0]);
+  return column >= 0 && column < grid.columns && Number.isInteger(row) && row >= 1 && row <= grid.rows;
+}
 
 export const TERRAINS = ["Ruins", "Forest", "Marsh", "Water", "Open ground", "Wasteland"] as const;
 export const ROT_LEVELS = ["None", "Low", "Moderate", "High"] as const;
 export const VISIBILITIES = ["hidden", "revealed", "explored"] as const;
+export const MAP_SOURCES = ["copenhagen", "image", "blank"] as const;
+export const MAX_TILE_LENGTH = 90_000;
+export const MAX_MAP_LENGTH = 6_000_000;
 
 export type Terrain = (typeof TERRAINS)[number];
 export type Rot = (typeof ROT_LEVELS)[number];
 export type Visibility = (typeof VISIBILITIES)[number];
+export type MapSource = (typeof MAP_SOURCES)[number];
+export type CampaignSource = MapSource | "northern-reach";
 export type View = "gm" | "player";
-export type MapStroke = { kind: "river" | "stream" | "road" | "trail" | "ridge"; path: string };
+export type MapStroke = { kind: "river" | "stream" | "road" | "trail" | "ridge" | "water-area" | "park-area"; path: string };
 
 export type Sector = {
   id: string;
@@ -20,6 +41,7 @@ export type Sector = {
   description: string;
   strokes: MapStroke[];
   gmNotes?: string;
+  hasArt?: boolean;
 };
 
 export type Atlas = {
@@ -27,13 +49,11 @@ export type Atlas = {
   title: string;
   party: string | null;
   revision: number;
+  grid: Grid;
+  source: CampaignSource;
   sectors: Sector[];
 };
 
 export type SectorUpdate = Partial<
   Pick<Sector, "name" | "terrain" | "rot" | "visibility" | "description" | "gmNotes">
 >;
-
-export const SECTOR_IDS = Array.from({ length: ROWS }, (_, row) =>
-  COLUMNS.map((column) => column + (row + 1)),
-).flat();

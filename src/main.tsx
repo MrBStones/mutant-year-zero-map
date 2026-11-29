@@ -1,9 +1,11 @@
-import { treaty } from "@elysia/eden";
 import { render } from "@solidjs/web";
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
-import type { App as Api } from "../server/app";
+import { AppHeader } from "./AppHeader";
+import { client, errorMessage, liveClient } from "./api";
+import { rememberCampaign, storedCampaign } from "./CampaignHistory";
+import { MapCreator } from "./MapCreator";
 import { Icon } from "./Icon";
-import { ROT_LEVELS, TERRAINS, type Atlas, type Sector, type SectorUpdate, type View, type Visibility } from "./model";
+import { containsSector, sectorIds, ROT_LEVELS, TERRAINS, type Atlas, type Sector, type SectorUpdate, type View, type Visibility } from "./model";
 import { ProgressPanel, SectorPanel } from "./SectorPanel";
 import { ZoneMap } from "./ZoneMap";
 import "@fontsource/barlow/latin-400.css";
@@ -13,37 +15,11 @@ import "@fontsource/barlow/latin-700.css";
 import "@fontsource/cormorant-garamond/latin-700.css";
 import "./styles.css";
 
-declare const __ATLAS_API_PORT__: string;
-
-const client = treaty<Api>(location.origin).api.zones;
-// Direct upgrades avoid Bun's Node HTTP upgrade proxy in the Vite development server.
-const liveOrigin = new URL(location.origin);
-if (import.meta.env.DEV) liveOrigin.port = __ATLAS_API_PORT__;
-const liveClient = treaty<Api>(liveOrigin.origin).api.zones;
-const storageKey = "zone-atlas.current-campaign";
 const roomPath = /^\/(gm|play)\/([a-f0-9]{32})\/?$/;
 const route = location.pathname.match(roomPath);
 const view: View = route?.[1] === "play" ? "player" : "gm";
 type Connection = "connecting" | "live" | "reconnecting";
 type EditState = { mode: "share" } | { mode: "title" } | { mode: "sector"; sector: Sector };
-
-function storedCampaign() {
-  try {
-    const id = localStorage.getItem(storageKey);
-    return id && /^[a-f0-9]{32}$/.test(id) ? id : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function remember(id: string) {
-  try { localStorage.setItem(storageKey, id); } catch { /* The bookmarked GM URL also works. */ }
-}
-
-function errorMessage(error: unknown, fallback: string) {
-  const value = (error as { value?: { message?: unknown } } | null)?.value;
-  return typeof value?.message === "string" && value.message.length < 220 ? value.message : fallback;
-}
 
 function AtlasApp() {
   const [atlas, setAtlas] = createSignal<Atlas>();
@@ -72,7 +48,11 @@ function AtlasApp() {
   const connectionText = () => ({ connecting: "Connecting", live: "Live sync", reconnecting: "Reconnecting" })[connection()];
 
   function applySnapshot(snapshot: Atlas) {
-    setAtlas((current) => current && current.revision >= snapshot.revision ? current : snapshot);
+    setAtlas((current) => {
+      if (current && current.revision >= snapshot.revision) return current;
+      if (view === "gm" && current?.title !== snapshot.title) rememberCampaign(snapshot);
+      return snapshot;
+    });
   }
 
   function connect(id: string) {
@@ -110,11 +90,13 @@ function AtlasApp() {
       }
       const current = result.data;
       if (view === "gm") {
-        remember(current.id);
         history.replaceState(null, "", `/gm/${current.id}`);
-      } else {
-        setSelected(current.party ?? current.sectors[0]?.id ?? "D4");
       }
+      const fallback = sectorIds(current.grid)[0];
+      const initial = view === "gm" && current.source === "northern-reach" && containsSector(current.grid, "E4")
+        ? "E4"
+        : current.party ?? current.sectors.find((sector) => sector.visibility !== "hidden")?.id ?? fallback;
+      setSelected(initial);
       applySnapshot(current);
       connect(current.id);
     } catch {
@@ -227,28 +209,24 @@ function AtlasApp() {
 
   return (
     <>
-      <header class="app-header">
-        <div class="app-shell header-inner flex items-center justify-between gap-4">
-          <div class="brand flex min-w-0 items-center gap-3">
-            <img src="/mark.svg" alt="" width="36" height="36" />
-            <span class="brand-name">ZONE ATLAS</span>
-            <span class="brand-game">Mutant: Year Zero</span>
+      <AppHeader>
+        <Show when={atlas()}>
+          <div class="header-actions flex items-center gap-2 sm:gap-3">
+            <span class={`live-indicator ${connection()}`} role="status"><i />{connectionText()}</span>
+            <Show when={view === "gm"}>
+              <a class="button secondary-button new-map-link" href="/create" aria-label="New map">
+                <Icon name="plus" size={17} /><span>New map</span>
+              </a>
+              <a class="button secondary-button player-link" href={playerUrl()} target="_blank" rel="noopener noreferrer" aria-label="Open player view in a new tab">
+                <Icon name="eye" size={17} /><span>Player view</span>
+              </a>
+              <button class="button primary-button share-button" type="button" onClick={() => openDialog({ mode: "share" })}>
+                <Icon name="link" size={17} /><span>Share map</span>
+              </button>
+            </Show>
           </div>
-          <Show when={atlas()}>
-            <div class="header-actions flex items-center gap-2 sm:gap-3">
-              <span class={`live-indicator ${connection()}`} role="status"><i />{connectionText()}</span>
-              <Show when={view === "gm"}>
-                <a class="button secondary-button player-link" href={playerUrl()} target="_blank" rel="noopener noreferrer" aria-label="Open player view in a new tab">
-                  <Icon name="eye" size={17} /><span>Player view</span>
-                </a>
-                <button class="button primary-button share-button" type="button" onClick={() => openDialog({ mode: "share" })}>
-                  <Icon name="link" size={17} /><span>Share map</span>
-                </button>
-              </Show>
-            </div>
-          </Show>
-        </div>
-      </header>
+        </Show>
+      </AppHeader>
 
       <main class="app-shell main-shell">
         <Show when={atlas()} fallback={
@@ -343,4 +321,4 @@ function AtlasApp() {
   );
 }
 
-render(() => <AtlasApp />, document.getElementById("app")!);
+render(() => /^\/create\/?$/.test(location.pathname) ? <MapCreator /> : <AtlasApp />, document.getElementById("app")!);

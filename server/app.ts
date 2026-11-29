@@ -1,16 +1,25 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, ne, sql } from "drizzle-orm";
 import { Elysia, t } from "elysia";
-import { ROT_LEVELS, TERRAINS, VISIBILITIES, type Atlas, type View } from "../src/model";
+import { copenhagenGrid, copenhagenSectors } from "../src/copenhagen";
+import {
+  containsSector, DEFAULT_GRID, MAP_SOURCES, MAX_GRID_SIZE, MAX_MAP_LENGTH, MAX_TILE_LENGTH,
+  MIN_GRID_SIZE, ROT_LEVELS, TERRAINS, VISIBILITIES, sectorIds,
+  type Atlas, type Grid, type View,
+} from "../src/model";
 import { campaigns, openDatabase, sectors } from "./db";
 import { startingSectors, strokesFor } from "./terrain";
 
 const role = t.Union([t.Literal("gm"), t.Literal("player")]);
 const roomParams = t.Object({ id: t.String({ pattern: "^[a-f0-9]{32}$" }) });
-const sectorId = t.String({ pattern: "^[A-I][1-7]$" });
+const sectorId = t.String({ pattern: "^[A-P](?:[1-9]|1[0-6])$" });
+const sectorParams = t.Object({ ...roomParams.properties, sector: sectorId });
+const gridSize = t.Integer({ minimum: MIN_GRID_SIZE, maximum: MAX_GRID_SIZE });
+const { image: sectorImage, ...sectorColumns } = getTableColumns(sectors);
+const copenhagenStrokes = new Map(copenhagenSectors.map(({ id, strokes }) => [id, strokes]));
 const title = t.String({ minLength: 1, maxLength: 80, pattern: "\\S" });
 // PATCH fields must stay absent when the caller omits them.
-const patchEnum = <const T extends readonly [string, ...string[]]>(values: T) =>
+const enumWithoutDefault = <const T extends readonly [string, ...string[]]>(values: T) =>
   t.UnionEnum(values, { default: undefined });
 const digest = (secret: string) => new Bun.CryptoHasher("sha256").update(secret).digest("hex");
 const ownerCookie = (id: string) => `zone_owner_${id}`;
@@ -42,7 +51,10 @@ export function createApp(options: { dbPath: string; origin?: string; assets?: s
 
   function snapshot(campaign: Campaign, view: View): Atlas {
     const gm = view === "gm";
-    const data = db.select().from(sectors).where(and(
+    const data = db.select({
+      ...sectorColumns,
+      hasArt: sql<number>`${sectorImage} IS NOT NULL`,
+    }).from(sectors).where(and(
       eq(sectors.campaignId, campaign.id),
       gm ? undefined : ne(sectors.visibility, "hidden"),
     )).all();
@@ -51,11 +63,33 @@ export function createApp(options: { dbPath: string; origin?: string; assets?: s
       title: campaign.title,
       party: campaign.party,
       revision: campaign.revision,
-      sectors: data.map(({ id, name, terrain, rot, visibility, description, gmNotes }) => ({
-        id, name, terrain, rot, visibility, description, strokes: strokesFor(id),
+      grid: { columns: campaign.columns, rows: campaign.rows },
+      source: campaign.source,
+      sectors: data.map(({ id, name, terrain, rot, visibility, description, gmNotes, hasArt }) => ({
+        id, name, terrain, rot, visibility, description,
+        strokes: campaign.source === "northern-reach" ? strokesFor(id) : (campaign.source === "copenhagen" ? copenhagenStrokes.get(id) ?? [] : []),
+        ...(hasArt ? { hasArt: true } : {}),
         ...(gm ? { gmNotes } : {}),
       })),
     };
+  }
+
+  type NewCampaign = {
+    title: string; source: Campaign["source"]; grid: Grid; party: string | null;
+    areas: Omit<typeof sectors.$inferInsert, "campaignId">[];
+  };
+
+  function createCampaign({ title, source, grid, party, areas }: NewCampaign) {
+    const id = randomBytes(16).toString("hex");
+    const secret = randomBytes(32).toString("hex");
+    const campaign = db.transaction((tx) => {
+      const created = tx.insert(campaigns).values({
+        id, owner: digest(secret), title, source, party, ...grid,
+      }).returning().get();
+      tx.insert(sectors).values(areas.map((sector) => ({ ...sector, campaignId: id }))).run();
+      return created;
+    });
+    return { secret, campaign };
   }
 
   function publish(campaign: Campaign) {
@@ -72,7 +106,10 @@ export function createApp(options: { dbPath: string; origin?: string; assets?: s
       .where(eq(campaigns.id, id)).returning().get()!;
   }
 
-  const app = new Elysia({ websocket: { idleTimeout: 120, sendPings: true } })
+  const app = new Elysia({
+    serve: { maxRequestBodySize: MAX_MAP_LENGTH + 10_000 },
+    websocket: { idleTimeout: 120, sendPings: true },
+  })
     .onStop(() => sqlite.close())
     .group("/api", (api) => api
       .onRequest(({ set }) => {
@@ -81,20 +118,55 @@ export function createApp(options: { dbPath: string; origin?: string; assets?: s
       .get("/health", () => ({ ok: true as const }))
       .post("/zones", ({ cookie, request, status }) => {
         if (!acceptsOrigin(request)) return status(403, { message: "This origin cannot create a campaign." });
-        const id = randomBytes(16).toString("hex");
-        const secret = randomBytes(32).toString("hex");
-        const campaign = db.transaction((tx) => {
-          const created = tx.insert(campaigns).values({
-            id, owner: digest(secret), title: "The Northern Reach", party: "D4",
-          }).returning().get();
-          tx.insert(sectors).values(startingSectors.map((sector) => ({ ...sector, campaignId: id }))).run();
-          return created;
+        const { secret, campaign } = createCampaign({
+          title: "The Northern Reach", source: "northern-reach", grid: DEFAULT_GRID, party: "D4", areas: startingSectors,
         });
-        cookie[ownerCookie(id)].set({
+        cookie[ownerCookie(campaign.id)].set({
           value: secret, httpOnly: true, sameSite: "strict", path: "/", maxAge: cookieAge,
           secure: (options.origin ?? request.url).startsWith("https:"),
         });
         return status(201, snapshot(campaign, "gm"));
+      })
+      .post("/zones/create", ({ body, cookie, request, status }) => {
+        if (!acceptsOrigin(request)) return status(403, { message: "This origin cannot create a campaign." });
+        const { source, title, startingSector: party, tiles } = body;
+        const grid = source === "copenhagen" ? copenhagenGrid : { columns: body.columns, rows: body.rows };
+        if (party && !containsSector(grid, party)) return status(422, { message: "Choose a starting sector inside the grid." });
+        const ids = sectorIds(grid);
+        let images: Buffer[] | undefined;
+        if (source === "image") {
+          if (!tiles || tiles.length !== ids.length || tiles.reduce((size, tile) => size + tile.length, 0) > MAX_MAP_LENGTH) {
+            return status(422, { message: "Upload a complete map that fits within the image size limit." });
+          }
+          images = tiles.map((tile) => Buffer.from(tile, "base64"));
+          if (images.some((image, index) =>
+            image.length < 6 || image[0] !== 255 || image[1] !== 216 || image[2] !== 255 ||
+            image[image.length - 2] !== 255 || image[image.length - 1] !== 217 ||
+            image.toString("base64") !== tiles[index]
+          )) return status(422, { message: "One or more map image tiles could not be read." });
+        } else if (tiles) {
+          return status(422, { message: "Image tiles require an image map." });
+        }
+        const areas: NewCampaign["areas"] = ids.map((id, index) => {
+          const preset = source === "copenhagen" ? copenhagenSectors[index] : undefined;
+          return {
+            id, name: preset?.name ?? "", terrain: preset?.terrain ?? "Open ground", rot: preset?.rot ?? "None",
+            visibility: id === party ? "revealed" : "hidden", description: "", gmNotes: "",
+            ...(images ? { image: images[index] } : {}),
+          };
+        });
+        const { secret, campaign } = createCampaign({ title: title.trim(), source, grid, party, areas });
+        cookie[ownerCookie(campaign.id)].set({
+          value: secret, httpOnly: true, sameSite: "strict", path: "/", maxAge: cookieAge,
+          secure: (options.origin ?? request.url).startsWith("https:"),
+        });
+        return status(201, snapshot(campaign, "gm"));
+      }, {
+        body: t.Object({
+          title, source: enumWithoutDefault(MAP_SOURCES), columns: gridSize, rows: gridSize,
+          startingSector: t.Nullable(sectorId),
+          tiles: t.Optional(t.Array(t.String({ maxLength: MAX_TILE_LENGTH }), { maxItems: MAX_GRID_SIZE ** 2 })),
+        }, { additionalProperties: false }),
       })
       .get("/zones/:id", ({ params: { id }, query, cookie, status }) => {
         const campaign = room(id);
@@ -109,6 +181,9 @@ export function createApp(options: { dbPath: string; origin?: string; assets?: s
         if (!campaign) return status(404, { message: "Campaign not found." });
         if (!acceptsOrigin(request) || !canEdit(campaign, cookie[ownerCookie(id)].value)) {
           return status(403, { message: "GM access is required to change the campaign." });
+        }
+        if (body.party && !containsSector(campaign, body.party)) {
+          return status(422, { message: "Choose a party location inside the grid." });
         }
         if (body.title === undefined && body.party === undefined) {
           return status(422, { message: "Provide a campaign name or party location." });
@@ -130,12 +205,28 @@ export function createApp(options: { dbPath: string; origin?: string; assets?: s
         params: roomParams,
         body: t.Object({ title: t.Optional(title), party: t.Optional(t.Nullable(sectorId)) }, { additionalProperties: false }),
       })
+      .get("/zones/:id/sectors/:sector/art", ({ params: { id, sector }, query, cookie, status }) => {
+        const campaign = room(id);
+        if (!campaign) return status(404, { message: "Map image unavailable." });
+        if (query.view === "gm" && !canEdit(campaign, cookie[ownerCookie(id)].value)) {
+          return status(403, { message: "GM access is required to view this image." });
+        }
+        const area = db.select({ image: sectorImage }).from(sectors).where(and(
+          eq(sectors.campaignId, id), eq(sectors.id, sector),
+          query.view === "player" ? ne(sectors.visibility, "hidden") : undefined,
+        )).get();
+        if (!area?.image) return status(404, { message: "Map image unavailable." });
+        return new Response(new Uint8Array(area.image), {
+          headers: { "content-type": "image/jpeg", "cache-control": "no-store", "x-content-type-options": "nosniff" },
+        });
+      }, { params: sectorParams, query: t.Object({ view: role }) })
       .patch("/zones/:id/sectors/:sector", ({ params: { id, sector }, body, cookie, request, status }) => {
         const campaign = room(id);
         if (!campaign) return status(404, { message: "Campaign not found." });
         if (!acceptsOrigin(request) || !canEdit(campaign, cookie[ownerCookie(id)].value)) {
           return status(403, { message: "GM access is required to change a sector." });
         }
+        if (!containsSector(campaign, sector)) return status(404, { message: "Sector not found." });
         const { name, terrain, rot, visibility, description, gmNotes } = body;
         const changes = { name, terrain, rot, visibility, description, gmNotes };
         if (Object.values(changes).every((value) => value === undefined)) {
@@ -148,12 +239,12 @@ export function createApp(options: { dbPath: string; origin?: string; assets?: s
         publish(updated);
         return snapshot(updated, "gm");
       }, {
-        params: t.Object({ ...roomParams.properties, sector: sectorId }),
+        params: sectorParams,
         body: t.Object({
           name: t.Optional(t.String({ maxLength: 70 })),
-          terrain: t.Optional(patchEnum(TERRAINS)),
-          rot: t.Optional(patchEnum(ROT_LEVELS)),
-          visibility: t.Optional(patchEnum(VISIBILITIES)),
+          terrain: t.Optional(enumWithoutDefault(TERRAINS)),
+          rot: t.Optional(enumWithoutDefault(ROT_LEVELS)),
+          visibility: t.Optional(enumWithoutDefault(VISIBILITIES)),
           description: t.Optional(t.String({ maxLength: 1800 })),
           gmNotes: t.Optional(t.String({ maxLength: 2400 })),
         }, { additionalProperties: false }),
@@ -185,7 +276,7 @@ export function createApp(options: { dbPath: string; origin?: string; assets?: s
     app.get("/*", async ({ path, set, status }) => {
       if (path.startsWith("/api/")) return status(404, { message: "API endpoint not found." });
       if (path.includes("..") || path.includes("\\")) return status(404, "Not found");
-      if (path === "/" || /^\/(?:gm|play)\/[a-f0-9]{32}\/?$/.test(path)) {
+      if (path === "/" || path === "/create" || path === "/create/" || /^\/(?:gm|play)\/[a-f0-9]{32}\/?$/.test(path)) {
         set.headers["cache-control"] = "no-cache";
         return Bun.file(`${root}/index.html`);
       }

@@ -1,9 +1,7 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { Icon } from "./Icon";
-import { COLUMNS, ROWS, SECTOR_IDS, type Atlas, type Sector, type Terrain, type View } from "./model";
+import { COLUMNS, MAX_GRID_SIZE, sectorIds, type Atlas, type Sector, type Terrain, type View } from "./model";
 
-const WIDTH = 952;
-const HEIGHT = 746;
 const LEFT = 28;
 const TOP = 24;
 const BASE_CAMERA = { x: 0, y: 0, z: 1 };
@@ -17,7 +15,7 @@ const colors: Record<Terrain, [string, string, string]> = {
 };
 
 function position(id: string) {
-  return { x: COLUMNS.indexOf(id[0]) * 100, y: (Number(id[1]) - 1) * 100 };
+  return { x: COLUMNS.indexOf(id[0]) * 100, y: (Number(id.slice(1)) - 1) * 100 };
 }
 
 function makeTexture(seed: number) {
@@ -31,7 +29,7 @@ function makeTexture(seed: number) {
     angle: random() * 60 - 30, opacity: .12 + random() * .4,
   }));
 }
-const textures = new Map(SECTOR_IDS.map((id, index) => [id, makeTexture(index * 7919 + 140)]));
+const textures = new Map(sectorIds({ columns: MAX_GRID_SIZE, rows: MAX_GRID_SIZE }).map((id, index) => [id, makeTexture(index * 7919 + 140)]));
 const contours = Array.from({ length: 10 }, (_, index) => index);
 const waves = Array.from({ length: 16 }, (_, index) => index);
 
@@ -73,6 +71,14 @@ function SectorArt(props: { sector: Sector }) {
       </Show>
       <For each={props.sector.strokes} keyed={false}>{(stroke) => (
         <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <Show when={stroke().kind === "water-area"}>
+            <path d={stroke().path} fill="#536d63" stroke="#8a9a7c" stroke-width="2.4" />
+            <path d={stroke().path} fill="url(#water-ripples)" />
+          </Show>
+          <Show when={stroke().kind === "park-area"}>
+            <path d={stroke().path} fill="#5b6347" stroke="#949879" stroke-width="1.45" />
+            <path d={stroke().path} fill="url(#park-hatch)" />
+          </Show>
           <Show when={stroke().kind === "river" || stroke().kind === "stream"}>
             <path d={stroke().path} stroke="#344842" stroke-width={stroke().kind === "river" ? 31 : 13} opacity=".72" />
             <path d={stroke().path} stroke="#7f8d72" stroke-width={stroke().kind === "river" ? 27 : 10} />
@@ -96,16 +102,23 @@ function SectorArt(props: { sector: Sector }) {
 
 type Point = { x: number; y: number };
 type Camera = Point & { z: number };
-const constrain = ({ x, y, z }: Camera): Camera => ({
-  x: Math.min(WIDTH - WIDTH / z, Math.max(0, x)),
-  y: Math.min(HEIGHT - HEIGHT / z, Math.max(0, y)),
+type Dimensions = { width: number; height: number };
+const constrain = ({ x, y, z }: Camera, { width, height }: Dimensions): Camera => ({
+  x: Math.min(width - width / z, Math.max(0, x)),
+  y: Math.min(height - height / z, Math.max(0, y)),
   z,
 });
 
 export function ZoneMap(props: {
   atlas: Atlas; view: View; selected: string; onSelect: (id: string) => void;
+  preview?: boolean; previewImage?: string; simple?: boolean;
 }) {
-  const [camera, setCamera] = createSignal(BASE_CAMERA);
+  const [rawCamera, setCamera] = createSignal(BASE_CAMERA);
+  const columns = createMemo(() => COLUMNS.slice(0, props.atlas.grid.columns));
+  const rows = createMemo(() => Array.from({ length: props.atlas.grid.rows }, (_, index) => index + 1));
+  const ids = createMemo(() => sectorIds(props.atlas.grid));
+  const dimensions = createMemo(() => ({ width: 100 * columns().length + 52, height: 100 * rows().length + 46 }));
+  const camera = createMemo(() => constrain(rawCamera(), dimensions()));
   const [fog, setFog] = createSignal(true);
   const [dragging, setDragging] = createSignal(false);
   let svg!: SVGSVGElement;
@@ -128,11 +141,12 @@ export function ZoneMap(props: {
 
   function zoomAt(original: Camera, start: Point, end: Point, scale: number) {
     const z = Math.min(3.5, Math.max(1, original.z * scale));
-    setCamera(constrain({
-      x: original.x + start.x * WIDTH / original.z - end.x * WIDTH / z,
-      y: original.y + start.y * HEIGHT / original.z - end.y * HEIGHT / z,
+    const { width, height } = dimensions();
+    setCamera({
+      x: original.x + start.x * width / original.z - end.x * width / z,
+      y: original.y + start.y * height / original.z - end.y * height / z,
       z,
-    }));
+    });
   }
 
   function zoomBy(scale: number) {
@@ -167,10 +181,11 @@ export function ZoneMap(props: {
   function focusSector(id: string) {
     const { x, y } = position(id);
     const view = camera();
+    const { width, height } = dimensions();
     const centerX = LEFT + x + 50;
     const centerY = TOP + y + 50;
-    if (centerX < view.x || centerX > view.x + WIDTH / view.z || centerY < view.y || centerY > view.y + HEIGHT / view.z) {
-      setCamera(constrain({ x: centerX - WIDTH / view.z / 2, y: centerY - HEIGHT / view.z / 2, z: view.z }));
+    if (centerX < view.x || centerX > view.x + width / view.z || centerY < view.y || centerY > view.y + height / view.z) {
+      setCamera({ x: centerX - width / view.z / 2, y: centerY - height / view.z / 2, z: view.z });
     }
   }
 
@@ -180,14 +195,15 @@ export function ZoneMap(props: {
       props.onSelect(id);
       return;
     }
-    const offsets: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -9, ArrowDown: 9 };
+    const width = columns().length;
+    const offsets: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -width, ArrowDown: width };
     if (!(event.key in offsets)) return;
     event.preventDefault();
-    const index = SECTOR_IDS.indexOf(id);
+    const index = ids().indexOf(id);
     const next = index + offsets[event.key];
-    if ((event.key === "ArrowLeft" && index % 9 === 0) || (event.key === "ArrowRight" && index % 9 === 8)) return;
-    if (SECTOR_IDS[next]) {
-      const target = SECTOR_IDS[next];
+    if ((event.key === "ArrowLeft" && index % width === 0) || (event.key === "ArrowRight" && index % width === width - 1)) return;
+    if (ids()[next]) {
+      const target = ids()[next];
       focusSector(target);
       props.onSelect(target);
       svg.querySelector<SVGGElement>(`[data-sector="${target}"]`)?.focus();
@@ -195,11 +211,11 @@ export function ZoneMap(props: {
   }
 
   return (
-    <section class="map-card min-w-0" aria-label="Interactive zone map">
+    <section class={props.preview ? "map-card map-preview min-w-0" : "map-card min-w-0"} aria-label={props.preview ? "Map preview" : "Interactive zone map"}>
       <div class="map-toolbar flex items-center justify-between gap-3">
-        <div class="map-toolbar-title flex items-center gap-2.5"><Icon name="map" size={17} /> <h2>Zone survey</h2></div>
+        <div class="map-toolbar-title flex items-center gap-2.5"><Icon name="map" size={17} /> <h2>{props.preview ? "Map preview" : "Zone survey"}</h2></div>
         <div class="map-toolbar-actions">
-          <Show when={props.view === "gm"}>
+          <Show when={props.view === "gm" && !props.preview}>
             <button class="quiet-button fog-button" type="button" aria-pressed={fog() ? "true" : "false"}
               aria-label={fog() ? "Fog overlay" : "Full GM view"}
               title={fog() ? "Show the full map to the GM" : "Dim hidden sectors for the GM"}
@@ -216,8 +232,12 @@ export function ZoneMap(props: {
         </div>
       </div>
       <div class="map-stage">
-        <svg class={dragging() ? "zone-map dragging" : "zone-map"} ref={svg}
-          viewBox={`${camera().x} ${camera().y} ${WIDTH / camera().z} ${HEIGHT / camera().z}`}
+        <svg class={`zone-map${dragging() ? " dragging" : ""}${rows().length > columns().length * 1.3 ? " tall-grid" : ""}`} ref={svg}
+          viewBox={`${camera().x} ${camera().y} ${dimensions().width / camera().z} ${dimensions().height / camera().z}`}
+          style={{
+            "aspect-ratio": `${dimensions().width} / ${dimensions().height}`,
+            "--map-aspect": dimensions().width / dimensions().height,
+          }}
           aria-label="Zone sectors. Use arrow keys to move between sectors." role="group"
           onPointerDown={start} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish} onPointerLeave={(event) => {
             if (!svg.hasPointerCapture(event.pointerId)) finish(event);
@@ -226,6 +246,12 @@ export function ZoneMap(props: {
             <pattern id="paper-speckle" width="7" height="9" patternUnits="userSpaceOnUse">
               <path d="M2 1h.5m2 3h.6m-3 2h.7m5 1h.5" stroke="#25261b" stroke-width=".8" opacity=".52" />
               <path d="M1 3h.9m3 5h.7m1-6h.5" stroke="#ddd0a3" stroke-width=".7" opacity=".52" />
+            </pattern>
+            <pattern id="water-ripples" width="18" height="12" patternUnits="userSpaceOnUse">
+              <path d="M2 3h5m5 6h4" stroke="#a2af92" stroke-width=".65" opacity=".5" />
+            </pattern>
+            <pattern id="park-hatch" width="9" height="11" patternUnits="userSpaceOnUse">
+              <path d="m3 2 2 4H1zm5 7h-2" fill="#303d2c" opacity=".45" />
             </pattern>
             <pattern id="fog-hatch" width="7" height="7" patternUnits="userSpaceOnUse">
               <path d="M-1 1 1-1M0 7 7 0m-1 8 2-2" stroke="#a3a68b" opacity=".105" stroke-width=".7" />
@@ -240,30 +266,42 @@ export function ZoneMap(props: {
             </radialGradient>
             <clipPath id="sector-clip"><rect width="100" height="100" /></clipPath>
           </defs>
-          <rect width={WIDTH} height={HEIGHT} fill="#252a22" />
+          <rect width={dimensions().width} height={dimensions().height} fill="#252a22" />
+          <Show when={props.previewImage}>{(image) => (
+            <image href={image()} x={LEFT} y={TOP} width={columns().length * 100} height={rows().length * 100}
+              preserveAspectRatio="xMidYMid slice" pointer-events="none" />
+          )}</Show>
           <g fill="#a2a38c" class="axis-labels" aria-hidden="true">
-            <For each={COLUMNS}>{(column, index) => (
+            <For each={columns()}>{(column, index) => (
               <text x={LEFT + 50 + 100 * index()} y="17" text-anchor="middle">{column}</text>
             )}</For>
-            <For each={Array.from({ length: ROWS }, (_, index) => index + 1)}>{(row) => (
+            <For each={rows()}>{(row) => (
               <text x="13" y={TOP + 55 + 100 * (row - 1)} text-anchor="middle">{row}</text>
             )}</For>
           </g>
           <g transform={`translate(${LEFT} ${TOP})`}>
-            <For each={SECTOR_IDS}>{(id) => {
+            <Show when={props.simple && !props.previewImage}>
+              <rect width={columns().length * 100} height={rows().length * 100} fill="#42493a" />
+            </Show>
+            <For each={ids()}>{(id) => {
               const { x, y } = position(id);
               const sector = () => byId().get(id);
-              const hidden = () => !sector() || (fog() && sector()?.visibility === "hidden");
+              const hidden = () => !props.preview && (!sector() || (fog() && sector()?.visibility === "hidden"));
               const selected = () => id === props.selected;
               const party = () => id === props.atlas.party;
               return (
                 <g class="sector-hit" transform={`translate(${x} ${y})`} data-sector={id}
-                  role="button" tabindex={selected() ? 0 : -1} aria-pressed={selected() ? "true" : "false"}
+                  role="button" tabindex={id === (props.selected || ids()[0]) ? 0 : -1} aria-pressed={selected() ? "true" : "false"}
                   aria-label={`Sector ${id}: ${sector()?.name || (hidden() ? "Uncharted" : sector()?.terrain)}${party() ? ", party location" : ""}`}
                   onClick={(event) => { if (!moved || event.detail === 0) props.onSelect(id); }}
                   onKeyDown={(event) => keyboard(event, id)}>
                   <g clip-path="url(#sector-clip)">
-                    <Show when={sector()}>{(area) => <SectorArt sector={area()} />}</Show>
+                    <Show when={sector() && !props.simple && !props.previewImage ? sector() : undefined}>{(area) => (
+                      <Show when={area().hasArt} fallback={<SectorArt sector={area()} />}>
+                        <image href={`/api/zones/${props.atlas.id}/sectors/${id}/art?view=${props.view}`}
+                          width="100" height="100" aria-hidden="true" pointer-events="none" />
+                      </Show>
+                    )}</Show>
                     <Show when={hidden()}>
                       <rect width="100" height="100" fill="url(#fog-light)" opacity={sector() ? .91 : 1} />
                       <rect width="100" height="100" fill="url(#fog-hatch)" />
@@ -277,7 +315,7 @@ export function ZoneMap(props: {
                     <Show when={hidden()}>
                       <text x="50" y="58" text-anchor="middle" class="fog-mark" fill="#838875" opacity=".43">?</text>
                     </Show>
-                    <Show when={!hidden() && sector()?.name && (selected() || party())}>
+                    <Show when={!hidden() && sector()?.name && (selected() || party() || props.preview || props.atlas.source === "copenhagen")}>
                       <text x="50" y="81" text-anchor="middle" class="poi-label">{(sector()?.name ?? "").length > 20 ? `${sector()?.name.slice(0, 18)}…` : sector()?.name}</text>
                     </Show>
                     <Show when={party()}>
@@ -301,7 +339,7 @@ export function ZoneMap(props: {
                 </g>
               );
             }}</For>
-            <g transform="translate(858 54)" fill="none" stroke="#d7c493" stroke-opacity=".74" pointer-events="none" aria-hidden="true">
+            <g transform={`translate(${columns().length * 100 - 42} 54)`} fill="none" stroke="#d7c493" stroke-opacity=".74" pointer-events="none" aria-hidden="true">
               <circle r="23" stroke-width=".7" />
               <path d="M0-17 5 0 0 16-5 0Z M-15 0h30" stroke-width=".8" />
               <path d="M0-17 4 0H0Z" fill="#d7c493" />
@@ -311,13 +349,17 @@ export function ZoneMap(props: {
         </svg>
       </div>
       <div class="map-footer flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div class="legend" aria-label="Map legend">
-          <span><i class="key hidden-key" /> Uncharted</span>
-          <span><i class="key revealed-key" /> Revealed</span>
-          <span><i class="key explored-key" /> Explored</span>
-          <span><i class="key party-key" /> Party</span>
-        </div>
-        <span class="map-dimensions">{COLUMNS.length} × {ROWS} sectors</span>
+        <Show when={props.preview} fallback={
+          <div class="legend" aria-label="Map legend">
+            <span><i class="key hidden-key" /> Uncharted</span>
+            <span><i class="key revealed-key" /> Revealed</span>
+            <span><i class="key explored-key" /> Explored</span>
+            <span><i class="key party-key" /> Party</span>
+          </div>
+        }>
+          <div class="legend"><span><i class="key party-key" /> {props.atlas.party ? `Party starts in ${props.atlas.party}` : "No starting sector selected"}</span></div>
+        </Show>
+        <span class="map-dimensions">{columns().length} × {rows().length} sectors</span>
       </div>
     </section>
   );

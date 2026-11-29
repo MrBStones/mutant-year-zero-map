@@ -1,6 +1,6 @@
 import { Show } from "solid-js";
 import { Icon, type IconName } from "./Icon";
-import { SECTOR_IDS, type Atlas, type Sector, type Terrain, type View, type Visibility } from "./model";
+import { type Atlas, type Sector, type Terrain, type View, type Visibility } from "./model";
 
 const terrainIcon: Record<Terrain, IconName> = {
   "Ruins": "ruins", "Forest": "trees", "Marsh": "water", "Water": "water",
@@ -89,15 +89,15 @@ export function ProgressPanel(props: { atlas: Atlas }) {
   const explored = () => props.atlas.sectors.filter((sector) => sector.visibility === "explored").length;
   const revealed = () => props.atlas.sectors.filter((sector) => sector.visibility === "revealed").length;
   const discovered = () => explored() + revealed();
-  const total = SECTOR_IDS.length;
+  const total = () => props.atlas.grid.columns * props.atlas.grid.rows;
   return (
     <section class="panel progress-panel" aria-label="Zone progress">
-      <div class="progress-title flex items-center justify-between gap-2"><h2>Zone progress</h2><span>{Math.round(discovered() / total * 100)}%</span></div>
-      <div class="progress-track" role="progressbar" aria-label="Discovered sectors" aria-valuenow={discovered()} aria-valuemax={total}>
-        <div class="progress-explored" style={{ width: `${explored() / total * 100}%` }} />
-        <div class="progress-revealed" style={{ width: `${revealed() / total * 100}%` }} />
+      <div class="progress-title flex items-center justify-between gap-2"><h2>Zone progress</h2><span>{Math.round(discovered() / total() * 100)}%</span></div>
+      <div class="progress-track" role="progressbar" aria-label="Discovered sectors" aria-valuenow={discovered()} aria-valuemax={total()}>
+        <div class="progress-explored" style={{ width: `${explored() / total() * 100}%` }} />
+        <div class="progress-revealed" style={{ width: `${revealed() / total() * 100}%` }} />
       </div>
-      <div class="progress-count flex justify-between gap-2"><span>{discovered()} of {total} discovered</span><span>{explored()} explored</span></div>
+      <div class="progress-count flex justify-between gap-2"><span>{discovered()} of {total()} discovered</span><span>{explored()} explored</span></div>
     </section>
   );
 }

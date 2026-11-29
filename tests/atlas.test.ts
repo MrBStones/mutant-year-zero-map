@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { treaty } from "@elysia/eden";
 import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -127,6 +128,108 @@ test("fog, notes and party changes sync by role and survive a restart", async ()
   } finally {
     for (const socket of sockets) socket.close();
     if (server.app.server) await server.app.stop(true);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("creates independent Copenhagen, blank, and uploaded maps with fog-aware art", async () => {
+  const { app, url } = start(":memory:");
+  const sockets: WebSocket[] = [];
+  try {
+    const api = treaty<typeof app>(url).api.zones;
+    const preset = await api.create.post({
+      title: "Copenhagen Zone", source: "copenhagen", columns: 9, rows: 7, startingSector: "E4",
+    });
+    expect(preset.status).toBe(201);
+    expect(preset.data).toMatchObject({ grid: { columns: 9, rows: 7 }, party: "E4", source: "copenhagen" });
+    expect(preset.data?.sectors.find((sector) => sector.id === "E4")?.name).toBe("Rådhuspladsen");
+    expect(preset.data?.sectors.some(({ strokes }) => strokes.some(({ kind }) => kind === "water-area"))).toBe(true);
+    const copenhagenPlayer = await api({ id: preset.data!.id }).get({ query: { view: "player" } });
+    expect(copenhagenPlayer.data?.sectors.map(({ id }) => id)).toEqual(["E4"]);
+
+    const blank = await api.create.post({
+      title: "New Zone", source: "blank", columns: 12, rows: 14, startingSector: "L14",
+    });
+    expect(blank.status).toBe(201);
+    expect(blank.data?.sectors).toHaveLength(168);
+    expect(blank.data?.id).not.toBe(preset.data!.id);
+    const blankHeaders = { cookie: blank.response.headers.get("set-cookie")!.split(";")[0] };
+    const blankGm = treaty<typeof app>(url, { headers: blankHeaders }).api.zones({ id: blank.data!.id });
+    expect((await blankGm.patch({ party: "M14" })).status).toBe(422);
+    expect((await blankGm.sectors({ sector: "M14" }).patch({ name: "Outside" })).status).toBe(404);
+    expect((await blankGm.sectors({ sector: "B10" }).patch({ name: "New landmark" })).data?.sectors.find(
+      ({ id }) => id === "B10",
+    )?.name).toBe("New landmark");
+    expect((await treaty<typeof app>(url, { headers: blankHeaders }).api.zones({ id: preset.data!.id })
+      .get({ query: { view: "gm" } })).status).toBe(403);
+
+    const jpeg = Buffer.from([255, 216, 255, 224, 0, 3, 0, 255, 217]);
+    const imageMap = {
+      title: "Hand-drawn map", source: "image", columns: 4, rows: 4, startingSector: "A1",
+    } as const;
+    expect((await api.create.post({ ...imageMap, tiles: ["invalid"] })).status).toBe(422);
+    expect((await api.create.post({ ...imageMap, tiles: Array(16).fill("invalid") })).status).toBe(422);
+    const image = await api.create.post({ ...imageMap, tiles: Array(16).fill(jpeg.toString("base64")) });
+    expect(image.status).toBe(201);
+    expect(image.data?.sectors[0]).toHaveProperty("hasArt", true);
+    expect(image.data?.sectors[0]).not.toHaveProperty("image");
+    const uploadedId = image.data!.id;
+    const gmHeaders = { cookie: image.response.headers.get("set-cookie")!.split(";")[0] };
+    const imageGm = treaty<typeof app>(url, { headers: gmHeaders }).api.zones({ id: uploadedId });
+    const livePlayer = observe(url, uploadedId, "player");
+    sockets.push(livePlayer.socket);
+    expect((await livePlayer.next()).sectors.map(({ id }) => id)).toEqual(["A1"]);
+    const tile = `${url}/api/zones/${uploadedId}/sectors/B1/art`;
+    expect((await fetch(tile + "?view=player")).status).toBe(404);
+    expect((await fetch(tile + "?view=gm")).status).toBe(403);
+    expect((await fetch(tile + "?view=gm", { headers: gmHeaders })).status).toBe(200);
+    expect((await imageGm.sectors({ sector: "B1" }).patch({ visibility: "revealed" })).status).toBe(200);
+    expect((await livePlayer.next()).sectors.find(({ id }) => id === "B1")).toMatchObject({ hasArt: true });
+    const publicTile = await fetch(tile + "?view=player");
+    expect(publicTile.headers.get("content-type")).toBe("image/jpeg");
+    expect(publicTile.headers.get("cache-control")).toBe("no-store");
+    expect(Buffer.from(await publicTile.arrayBuffer())).toEqual(jpeg);
+    expect((await imageGm.sectors({ sector: "B1" }).patch({ visibility: "hidden" })).status).toBe(200);
+    expect((await livePlayer.next()).sectors.map(({ id }) => id)).toEqual(["A1"]);
+    expect((await fetch(tile + "?view=player")).status).toBe(404);
+  } finally {
+    for (const socket of sockets) socket.close();
+    await app.stop(true);
+  }
+});
+
+test("migrates an existing campaign without changing its map or discovery state", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "zone-atlas-legacy-"));
+  const dbPath = join(dir, "zone.sqlite");
+  const database = new Database(dbPath);
+  const id = "1".repeat(32);
+  database.exec(`
+    CREATE TABLE campaigns (
+      id TEXT PRIMARY KEY NOT NULL, owner TEXT NOT NULL, title TEXT NOT NULL,
+      party TEXT, revision INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE sectors (
+      campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+      id TEXT NOT NULL, name TEXT NOT NULL, terrain TEXT NOT NULL, rot TEXT NOT NULL,
+      visibility TEXT NOT NULL, description TEXT NOT NULL, gm_notes TEXT NOT NULL,
+      PRIMARY KEY (campaign_id, id)
+    );
+    INSERT INTO campaigns VALUES ('${id}', 'owner', 'Existing campaign', 'D4', 7);
+    INSERT INTO sectors VALUES ('${id}', 'D4', 'Old Ark', 'Ruins', 'None', 'explored', 'Old notes', 'Secret');
+    PRAGMA user_version = 1;
+  `);
+  database.close();
+  const { app, url } = start(dbPath);
+  try {
+    const atlas = await treaty<typeof app>(url).api.zones({ id }).get({ query: { view: "player" } });
+    expect(atlas.data).toMatchObject({
+      title: "Existing campaign", party: "D4", revision: 7, source: "northern-reach", grid: { columns: 9, rows: 7 },
+    });
+    expect(atlas.data?.sectors[0]).toMatchObject({ name: "Old Ark", visibility: "explored", description: "Old notes" });
+    expect(atlas.data?.sectors[0].strokes.length).toBeGreaterThan(0);
+    expect(atlas.data?.sectors[0]).not.toHaveProperty("gmNotes");
+  } finally {
+    await app.stop(true);
     rmSync(dir, { recursive: true, force: true });
   }
 });

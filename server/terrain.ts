@@ -1,4 +1,4 @@
-import { COLUMNS, SECTOR_IDS, type MapStroke, type Rot, type Terrain, type Visibility } from "../src/model";
+import { COLUMNS, DEFAULT_GRID, sectorIds, type MapStroke, type Rot, type Terrain, type Visibility } from "../src/model";
 
 const ground: Record<string, Terrain> = {
   R: "Ruins", F: "Forest", M: "Marsh", W: "Water", O: "Open ground", X: "Wasteland",
@@ -92,7 +92,7 @@ export function strokesFor(id: string): MapStroke[] {
   });
 }
 
-export const startingSectors = SECTOR_IDS.map((id) => {
+export const startingSectors = sectorIds(DEFAULT_GRID).map((id) => {
   const row = Number(id.slice(1)) - 1;
   const terrain = ground[terrainRows[row][COLUMNS.indexOf(id[0])]];
   const [name, rot, description, gmNotes = ""] = locations[id] ?? ["", terrain === "Water" ? "High" : "Low", ""];
