@@ -1,0 +1,27 @@
+services:
+  atlas:
+    build: .
+    environment:
+      APP_ORIGIN: https://${DOMAIN:?Set DOMAIN in .env}
+    volumes:
+      - atlas-data:/app/data
+    restart: unless-stopped
+  caddy:
+    image: caddy:2-alpine
+    depends_on:
+      atlas:
+        condition: service_healthy
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deployment/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+volumes:
+  atlas-data:
+  caddy-data:
+  caddy-config:

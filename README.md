@@ -1,0 +1,41 @@
+# Zone Atlas
+
+A live, unofficial campaign map for Mutant: Year Zero. Zone Atlas ships with an original 9 × 7 starting map, The Northern Reach.
+
+## Run locally
+
+Install Bun 1.3.10 or newer, then run:
+
+```sh
+bun install --frozen-lockfile
+bun run dev
+```
+
+Open [the development app](http://localhost:5173). Vite serves the UI on port 5173 and the Bun server handles WebSockets on port 3000 by default. The first visit creates a campaign and opens its GM workspace. The same browser profile returns to it on later visits. The GM bookmark locates the campaign, and a browser cookie grants editing access. Keep that browser profile for the campaign.
+
+Select a sector to edit its name, terrain, Rot level, field notes, or private GM notes. Reveal, hide, or mark sectors explored, and move the party marker as needed. Moving the party to an uncharted sector reveals it. Hiding the occupied sector removes the marker. Use **Fog overlay** to inspect the full map in the GM workspace. Use **Share map** to copy the read-only player link. Players can select sectors, pinch or button-zoom, and pan a zoomed map. Changes arrive without refreshing the page.
+
+```sh
+bun run check
+bun test
+bun run build
+bun run start
+```
+
+The production build and API run together on [port 3000](http://localhost:3000). SQLite defaults to `data/zone.sqlite`. You can set `DATABASE_PATH`, `HOST`, and `PORT`. When serving behind an HTTPS reverse proxy, set `APP_ORIGIN` to the public origin, such as `https://atlas.example.org`.
+
+## Deploy on a VPS
+
+Install Docker with Compose on the VPS. Point your domain to the VPS and allow inbound TCP traffic on ports 80 and 443. Copy the project to the VPS, then run from the project directory:
+
+```sh
+printf 'DOMAIN=atlas.example.org\n' > .env
+docker compose up -d --build
+docker compose logs --tail=50 caddy
+```
+
+Replace `atlas.example.org` with your domain. Caddy provisions HTTPS and proxies WebSocket upgrades. Open the HTTPS domain to create the GM campaign, then send players the link from **Share map**. The `atlas-data` volume keeps the SQLite database across restarts and image upgrades. Back it up before removing volumes or migrating hosts. Run a single app container because live subscriptions are kept in its process.
+
+## Implementation
+
+Solid 2.0, Vite, Tailwind CSS, and SVG run the interface. Elysia on Bun serves the app and WebSockets. Eden Treaty connects the client to the API. Drizzle stores campaign state in SQLite. The server returns separate GM and player snapshots and excludes hidden sectors and private notes from player responses.
