@@ -3,13 +3,14 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { blob, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import { DEFAULT_GRID, MAP_SOURCES, ROT_LEVELS, TERRAINS, VISIBILITIES } from "../src/model";
+import { DEFAULT_ARK, DEFAULT_GRID, MAP_SOURCES, ROT_LEVELS, TERRAINS, VISIBILITIES } from "../src/model";
 
 export const campaigns = sqliteTable("campaigns", {
   id: text().primaryKey(),
   owner: text().notNull(),
   title: text().notNull(),
   party: text(),
+  ark: text().notNull().default(DEFAULT_ARK.blank),
   revision: integer().notNull().default(0),
   columns: integer().notNull().default(DEFAULT_GRID.columns),
   rows: integer().notNull().default(DEFAULT_GRID.rows),
@@ -26,6 +27,7 @@ export const sectors = sqliteTable("sectors", {
   description: text().notNull(),
   gmNotes: text("gm_notes").notNull(),
   image: blob({ mode: "buffer" }),
+  pinned: integer({ mode: "boolean" }).notNull().default(false),
 }, (table) => [primaryKey({ columns: [table.campaignId, table.id] })]);
 
 export function openDatabase(path: string) {
@@ -34,7 +36,7 @@ export function openDatabase(path: string) {
   sqlite.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
   sqlite.transaction(() => {
     const { user_version } = sqlite.query<{ user_version: number }, []>("PRAGMA user_version").get()!;
-    if (user_version > 2) throw new Error("This database was created by a newer version of Zone Atlas.");
+    if (user_version > 3) throw new Error("This database was created by a newer version of Zone Atlas.");
     if (user_version === 0) sqlite.exec(`
       CREATE TABLE campaigns (
         id TEXT PRIMARY KEY NOT NULL, owner TEXT NOT NULL, title TEXT NOT NULL,
@@ -53,6 +55,16 @@ export function openDatabase(path: string) {
       ALTER TABLE campaigns ADD COLUMN source TEXT NOT NULL DEFAULT 'northern-reach';
       ALTER TABLE sectors ADD COLUMN image BLOB;
       PRAGMA user_version = 2;
+    `);
+    if (user_version < 3) sqlite.exec(`
+      ALTER TABLE campaigns ADD COLUMN ark TEXT NOT NULL DEFAULT '${DEFAULT_ARK.blank}';
+      UPDATE campaigns SET ark = CASE source
+        WHEN 'northern-reach' THEN '${DEFAULT_ARK["northern-reach"]}'
+        WHEN 'copenhagen' THEN '${DEFAULT_ARK.copenhagen}'
+        ELSE ark
+      END;
+      ALTER TABLE sectors ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+      PRAGMA user_version = 3;
     `);
   }).immediate();
   return { sqlite, db: drizzle(sqlite) };

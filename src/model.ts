@@ -29,6 +29,7 @@ export type Rot = (typeof ROT_LEVELS)[number];
 export type Visibility = (typeof VISIBILITIES)[number];
 export type MapSource = (typeof MAP_SOURCES)[number];
 export type CampaignSource = MapSource | "northern-reach";
+export const DEFAULT_ARK = { "northern-reach": "D4", copenhagen: "E4", image: "A1", blank: "A1" } satisfies Record<CampaignSource, string>;
 export type View = "gm" | "player";
 export type MapStroke = { kind: "river" | "stream" | "road" | "trail" | "ridge" | "water-area" | "park-area"; path: string };
 
@@ -48,6 +49,8 @@ export type Atlas = {
   id: string;
   title: string;
   party: string | null;
+  ark: string;
+  expeditionPins: string[];
   revision: number;
   grid: Grid;
   source: CampaignSource;
@@ -55,5 +58,5 @@ export type Atlas = {
 };
 
 export type SectorUpdate = Partial<
-  Pick<Sector, "name" | "terrain" | "rot" | "visibility" | "description" | "gmNotes">
+  Pick<Sector, "name" | "terrain" | "rot" | "visibility" | "description" | "gmNotes"> & { pinned: boolean }
 >;

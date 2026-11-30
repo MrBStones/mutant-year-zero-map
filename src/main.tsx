@@ -5,7 +5,7 @@ import { client, errorMessage, liveClient } from "./api";
 import { rememberCampaign, storedCampaign } from "./CampaignHistory";
 import { MapCreator } from "./MapCreator";
 import { Icon } from "./Icon";
-import { containsSector, sectorIds, ROT_LEVELS, TERRAINS, type Atlas, type Sector, type SectorUpdate, type View, type Visibility } from "./model";
+import { containsSector, ROT_LEVELS, TERRAINS, type Atlas, type Sector, type SectorUpdate, type View, type Visibility } from "./model";
 import { ProgressPanel, SectorPanel } from "./SectorPanel";
 import { ZoneMap } from "./ZoneMap";
 import "@fontsource/barlow/latin-400.css";
@@ -92,10 +92,9 @@ function AtlasApp() {
       if (view === "gm") {
         history.replaceState(null, "", `/gm/${current.id}`);
       }
-      const fallback = sectorIds(current.grid)[0];
       const initial = view === "gm" && current.source === "northern-reach" && containsSector(current.grid, "E4")
         ? "E4"
-        : current.party ?? current.sectors.find((sector) => sector.visibility !== "hidden")?.id ?? fallback;
+        : current.party ?? current.ark;
       setSelected(initial);
       applySnapshot(current);
       connect(current.id);
@@ -141,7 +140,7 @@ function AtlasApp() {
     if (current) void mutate(() => client({ id: current.id }).sectors({ sector: id }).patch(update), message, inDialog);
   }
 
-  function campaignChange(update: { title?: string; party?: string | null }, message: string, inDialog = false) {
+  function campaignChange(update: { title?: string; party?: string | null; ark?: string }, message: string, inDialog = false) {
     const current = atlas();
     if (current) void mutate(() => client({ id: current.id }).patch(update), message, inDialog);
   }
@@ -154,6 +153,17 @@ function AtlasApp() {
   function moveParty() {
     const here = atlas()?.party === selected();
     campaignChange({ party: here ? null : selected() }, here ? "Party marker removed." : `Party moved to ${selected()}.`);
+  }
+
+  function moveArk() {
+    const id = selected();
+    campaignChange({ ark: id }, `Ark moved to ${id}.`);
+  }
+
+  function toggleExpeditionPin() {
+    const id = selected();
+    const pinned = !atlas()?.expeditionPins.includes(id);
+    sectorChange(id, { pinned }, pinned ? `Sector ${id} pinned for the expedition.` : `Pin removed from ${id}.`);
   }
 
   function openDialog(state: EditState) {
@@ -261,8 +271,10 @@ function AtlasApp() {
             <div class="atlas-layout">
               <ZoneMap atlas={current()} view={view} selected={selected()} onSelect={(id) => { setSelected(id); setActionError(""); }} />
               <aside class="atlas-sidebar flex min-w-0 flex-col gap-4">
-                <SectorPanel id={selected()} sector={selectedSector()} view={view} party={current().party === selected()} busy={busy()}
-                  onVisibility={changeVisibility} onEdit={(sector) => openDialog({ mode: "sector", sector })} onParty={moveParty} />
+                <SectorPanel id={selected()} sector={selectedSector()} view={view} busy={busy()}
+                  party={current().party === selected()} ark={current().ark === selected()} expedition={current().expeditionPins.includes(selected())}
+                  onVisibility={changeVisibility} onEdit={(sector) => openDialog({ mode: "sector", sector })}
+                  onParty={moveParty} onArk={moveArk} onPin={toggleExpeditionPin} />
                 <Show when={actionError()}><p class="action-error" role="alert">{actionError()}</p></Show>
                 <ProgressPanel atlas={current()} />
               </aside>
@@ -301,7 +313,7 @@ function AtlasApp() {
                   </div>
                 </form>
               }>
-                <p class="share-description">Anyone with this link can follow the revealed map and party marker live.</p>
+                <p class="share-description">Anyone with this link can follow the revealed map and markers live.</p>
                 <label class="editor-fields">Player link <input type="url" value={playerUrl()} readonly onFocus={(event) => event.currentTarget.select()} /></label>
                 <Show when={dialogError()}><p class="action-error" role="alert">{dialogError()}</p></Show>
                 <div class="dialog-actions">

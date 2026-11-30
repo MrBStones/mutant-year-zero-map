@@ -3,7 +3,7 @@ import { and, eq, getTableColumns, ne, sql } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import { copenhagenGrid, copenhagenSectors } from "../src/copenhagen";
 import {
-  containsSector, DEFAULT_GRID, MAP_SOURCES, MAX_GRID_SIZE, MAX_MAP_LENGTH, MAX_TILE_LENGTH,
+  containsSector, DEFAULT_ARK, DEFAULT_GRID, MAP_SOURCES, MAX_GRID_SIZE, MAX_MAP_LENGTH, MAX_TILE_LENGTH,
   MIN_GRID_SIZE, ROT_LEVELS, TERRAINS, VISIBILITIES, sectorIds,
   type Atlas, type Grid, type View,
 } from "../src/model";
@@ -58,10 +58,15 @@ export function createApp(options: { dbPath: string; origin?: string; assets?: s
       eq(sectors.campaignId, campaign.id),
       gm ? undefined : ne(sectors.visibility, "hidden"),
     )).all();
+    const expeditionPins = db.select({ id: sectors.id }).from(sectors).where(and(
+      eq(sectors.campaignId, campaign.id), eq(sectors.pinned, true),
+    )).all().map(({ id }) => id);
     return {
       id: campaign.id,
       title: campaign.title,
       party: campaign.party,
+      ark: campaign.ark,
+      expeditionPins,
       revision: campaign.revision,
       grid: { columns: campaign.columns, rows: campaign.rows },
       source: campaign.source,
@@ -84,7 +89,7 @@ export function createApp(options: { dbPath: string; origin?: string; assets?: s
     const secret = randomBytes(32).toString("hex");
     const campaign = db.transaction((tx) => {
       const created = tx.insert(campaigns).values({
-        id, owner: digest(secret), title, source, party, ...grid,
+        id, owner: digest(secret), title, source, party, ark: party ?? DEFAULT_ARK[source], ...grid,
       }).returning().get();
       tx.insert(sectors).values(areas.map((sector) => ({ ...sector, campaignId: id }))).run();
       return created;
@@ -101,7 +106,7 @@ export function createApp(options: { dbPath: string; origin?: string; assets?: s
     }
   }
 
-  function revise(id: string, changes: Partial<Pick<Campaign, "title" | "party">> = {}) {
+  function revise(id: string, changes: Partial<Pick<Campaign, "title" | "party" | "ark">> = {}) {
     return db.update(campaigns).set({ ...changes, revision: sql`${campaigns.revision} + 1` })
       .where(eq(campaigns.id, id)).returning().get()!;
   }
@@ -119,7 +124,7 @@ export function createApp(options: { dbPath: string; origin?: string; assets?: s
       .post("/zones", ({ cookie, request, status }) => {
         if (!acceptsOrigin(request)) return status(403, { message: "This origin cannot create a campaign." });
         const { secret, campaign } = createCampaign({
-          title: "The Northern Reach", source: "northern-reach", grid: DEFAULT_GRID, party: "D4", areas: startingSectors,
+          title: "The Northern Reach", source: "northern-reach", grid: DEFAULT_GRID, party: DEFAULT_ARK["northern-reach"], areas: startingSectors,
         });
         cookie[ownerCookie(campaign.id)].set({
           value: secret, httpOnly: true, sameSite: "strict", path: "/", maxAge: cookieAge,
@@ -185,8 +190,11 @@ export function createApp(options: { dbPath: string; origin?: string; assets?: s
         if (body.party && !containsSector(campaign, body.party)) {
           return status(422, { message: "Choose a party location inside the grid." });
         }
-        if (body.title === undefined && body.party === undefined) {
-          return status(422, { message: "Provide a campaign name or party location." });
+        if (body.ark && !containsSector(campaign, body.ark)) {
+          return status(422, { message: "Choose an Ark location inside the grid." });
+        }
+        if (body.title === undefined && body.party === undefined && body.ark === undefined) {
+          return status(422, { message: "Provide a campaign change." });
         }
         const updated = db.transaction(() => {
           if (body.party) {
@@ -197,13 +205,16 @@ export function createApp(options: { dbPath: string; origin?: string; assets?: s
           return revise(id, {
             ...(body.title !== undefined ? { title: body.title.trim() } : {}),
             ...(body.party !== undefined ? { party: body.party } : {}),
+            ...(body.ark !== undefined ? { ark: body.ark } : {}),
           });
         });
         publish(updated);
         return snapshot(updated, "gm");
       }, {
         params: roomParams,
-        body: t.Object({ title: t.Optional(title), party: t.Optional(t.Nullable(sectorId)) }, { additionalProperties: false }),
+        body: t.Object({
+          title: t.Optional(title), party: t.Optional(t.Nullable(sectorId)), ark: t.Optional(sectorId),
+        }, { additionalProperties: false }),
       })
       .get("/zones/:id/sectors/:sector/art", ({ params: { id, sector }, query, cookie, status }) => {
         const campaign = room(id);
@@ -227,8 +238,8 @@ export function createApp(options: { dbPath: string; origin?: string; assets?: s
           return status(403, { message: "GM access is required to change a sector." });
         }
         if (!containsSector(campaign, sector)) return status(404, { message: "Sector not found." });
-        const { name, terrain, rot, visibility, description, gmNotes } = body;
-        const changes = { name, terrain, rot, visibility, description, gmNotes };
+        const { name, terrain, rot, visibility, description, gmNotes, pinned } = body;
+        const changes = { name, terrain, rot, visibility, description, gmNotes, pinned };
         if (Object.values(changes).every((value) => value === undefined)) {
           return status(422, { message: "Provide at least one sector change." });
         }
@@ -247,6 +258,7 @@ export function createApp(options: { dbPath: string; origin?: string; assets?: s
           visibility: t.Optional(enumWithoutDefault(VISIBILITIES)),
           description: t.Optional(t.String({ maxLength: 1800 })),
           gmNotes: t.Optional(t.String({ maxLength: 2400 })),
+          pinned: t.Optional(t.Boolean()),
         }, { additionalProperties: false }),
       })
       .ws("/zones/:id/live", {

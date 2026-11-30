@@ -126,8 +126,6 @@ button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 .sector-status.status-hidden { color: #c2c2ad; border-color: #494d3d; background: #303329; }
 .sector-status.status-explored { color: #e4ca92; border-color: #605334; background: #3a3322; }
 .panel-body h3 { font-family: "Cormorant Garamond", Georgia, serif; font-weight: 700; color: #ede2c6; font-size: clamp(1.9rem, 2.45vw, 2.46rem); line-height: .98; letter-spacing: -.025em; margin: .32rem 0 1.1rem; overflow-wrap: anywhere; }
-.party-here { display: flex; align-items: center; gap: .5rem; color: var(--amber); font-size: .875rem; font-weight: 600; margin: -.4rem 0 .83rem; }
-.party-here span { width: 7px; height: 7px; background: var(--amber); transform: rotate(45deg); margin-left: 2px; }
 .sector-facts { display: grid; background: #1b201a; border: 1px solid var(--line-muted); border-radius: 6px; padding: 0 .65rem; }
 .sector-facts div { display: flex; align-items: center; justify-content: space-between; gap: .4rem; padding: .48rem 0; }
 .sector-facts div + div { border-top: 1px solid var(--line-muted); }
@@ -300,4 +298,30 @@ select.creator-input {
 @media (max-width: 520px) {
   .new-map-link span { display: none; }
   .creator-head { margin-bottom: 16px; }
+}
+
+.ark-shortcut {
+  color: #c5dcc1;
+  background: #24332a;
+  border-color: #4a5d4b;
+}
+.ark-shortcut span { font-variant-numeric: tabular-nums; }
+.ark-key, .expedition-key { border-radius: 50%; }
+.ark-key { background: #294437; border-color: #b1d2bb; }
+.expedition-key { background: #6d4132; border-color: #e7a183; }
+
+.sector-markers { display: flex; flex-wrap: wrap; gap: .25rem .8rem; margin: -.4rem 0 .8rem; }
+.sector-markers > span { display: inline-flex; align-items: center; gap: .36rem; font-size: .875rem; font-weight: 600; }
+.ark-label, .ark-label:not(:disabled):hover { color: #c5dcc1; }
+.expedition-label, .expedition-label:not(:disabled):hover { color: #eeb095; }
+.party-label { color: var(--amber); }
+.party-label i { width: 7px; height: 7px; margin-inline: 2px; background: currentColor; transform: rotate(45deg); }
+.empty-sector .sector-markers { margin: .65rem 0; }
+.marker-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
+.marker-actions .button { min-width: 0; padding-inline: .4rem; }
+.marker-actions .expedition-label[aria-pressed="true"] { background: #372b25; border-color: #795244; }
+
+@media (max-width: 520px) {
+  .map-toolbar { flex-wrap: wrap; gap: 5px 8px; padding-block: 5px; }
+  .ark-shortcut { padding-inline: .5rem; }
 }

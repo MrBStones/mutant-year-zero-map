@@ -5,7 +5,7 @@ import { campaignHistory, rememberCampaign, storedCampaign } from "./CampaignHis
 import { copenhagenGrid, copenhagenSectors, copenhagenStart } from "./copenhagen";
 import { Icon, type IconName } from "./Icon";
 import {
-  containsSector, DEFAULT_GRID, MAX_GRID_SIZE, MAX_MAP_LENGTH, MAX_TILE_LENGTH,
+  containsSector, DEFAULT_ARK, DEFAULT_GRID, MAX_GRID_SIZE, MAX_MAP_LENGTH, MAX_TILE_LENGTH,
   MIN_GRID_SIZE, sectorIds, type Atlas, type Grid, type MapSource,
 } from "./model";
 import { ZoneMap } from "./ZoneMap";
@@ -81,7 +81,8 @@ export function MapCreator() {
       id, name: "", terrain: "Open ground", rot: "None", visibility: "hidden", description: "", strokes: [],
     })));
   const preview = createMemo<Atlas>(() => ({
-    id: "", title: title(), party: party(), revision: 0, grid: grid(), source: source(), sectors: previewSectors(),
+    id: "", title: title(), party: party(), ark: party() ?? DEFAULT_ARK[source()], expeditionPins: [],
+    revision: 0, grid: grid(), source: source(), sectors: previewSectors(),
   }));
   const startOptions = createMemo(() => previewSectors().map(({ id, name }) => ({
     id, label: name ? `${id} · ${name}` : id,

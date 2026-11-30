@@ -141,7 +141,7 @@ test("creates independent Copenhagen, blank, and uploaded maps with fog-aware ar
       title: "Copenhagen Zone", source: "copenhagen", columns: 9, rows: 7, startingSector: "E4",
     });
     expect(preset.status).toBe(201);
-    expect(preset.data).toMatchObject({ grid: { columns: 9, rows: 7 }, party: "E4", source: "copenhagen" });
+    expect(preset.data).toMatchObject({ grid: { columns: 9, rows: 7 }, party: "E4", ark: "E4", source: "copenhagen" });
     expect(preset.data?.sectors.find((sector) => sector.id === "E4")?.name).toBe("Rådhuspladsen");
     expect(preset.data?.sectors.some(({ strokes }) => strokes.some(({ kind }) => kind === "water-area"))).toBe(true);
     const copenhagenPlayer = await api({ id: preset.data!.id }).get({ query: { view: "player" } });
@@ -152,6 +152,7 @@ test("creates independent Copenhagen, blank, and uploaded maps with fog-aware ar
     });
     expect(blank.status).toBe(201);
     expect(blank.data?.sectors).toHaveLength(168);
+    expect(blank.data?.ark).toBe("L14");
     expect(blank.data?.id).not.toBe(preset.data!.id);
     const blankHeaders = { cookie: blank.response.headers.get("set-cookie")!.split(";")[0] };
     const blankGm = treaty<typeof app>(url, { headers: blankHeaders }).api.zones({ id: blank.data!.id });
@@ -183,6 +184,9 @@ test("creates independent Copenhagen, blank, and uploaded maps with fog-aware ar
     expect((await fetch(tile + "?view=player")).status).toBe(404);
     expect((await fetch(tile + "?view=gm")).status).toBe(403);
     expect((await fetch(tile + "?view=gm", { headers: gmHeaders })).status).toBe(200);
+    expect((await imageGm.sectors({ sector: "B1" }).patch({ pinned: true })).status).toBe(200);
+    expect((await livePlayer.next()).expeditionPins).toEqual(["B1"]);
+    expect((await fetch(tile + "?view=player")).status).toBe(404);
     expect((await imageGm.sectors({ sector: "B1" }).patch({ visibility: "revealed" })).status).toBe(200);
     expect((await livePlayer.next()).sectors.find(({ id }) => id === "B1")).toMatchObject({ hasArt: true });
     const publicTile = await fetch(tile + "?view=player");
@@ -223,13 +227,65 @@ test("migrates an existing campaign without changing its map or discovery state"
   try {
     const atlas = await treaty<typeof app>(url).api.zones({ id }).get({ query: { view: "player" } });
     expect(atlas.data).toMatchObject({
-      title: "Existing campaign", party: "D4", revision: 7, source: "northern-reach", grid: { columns: 9, rows: 7 },
+      title: "Existing campaign", party: "D4", ark: "D4", expeditionPins: [], revision: 7, source: "northern-reach", grid: { columns: 9, rows: 7 },
     });
     expect(atlas.data?.sectors[0]).toMatchObject({ name: "Old Ark", visibility: "explored", description: "Old notes" });
     expect(atlas.data?.sectors[0].strokes.length).toBeGreaterThan(0);
     expect(atlas.data?.sectors[0]).not.toHaveProperty("gmNotes");
   } finally {
     await app.stop(true);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("relocates the Ark and syncs independent expedition pins through fog", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "zone-atlas-markers-"));
+  const dbPath = join(dir, "zone.sqlite");
+  let server = start(dbPath);
+  let socket: WebSocket | undefined;
+  try {
+    const api = treaty<typeof server.app>(server.url).api.zones;
+    const created = await api.post();
+    const id = created.data!.id;
+    const headers = { cookie: created.response.headers.get("set-cookie")!.split(";")[0] };
+    const gm = treaty<typeof server.app>(server.url, { headers }).api.zones({ id });
+    const player = api({ id });
+    const live = observe(server.url, id, "player");
+    socket = live.socket;
+    expect(await live.next()).toMatchObject({ ark: "D4", party: "D4", expeditionPins: [] });
+
+    expect((await player.patch({ ark: "H2" })).status).toBe(403);
+    expect((await player.sectors({ sector: "H2" }).patch({ pinned: true })).status).toBe(403);
+    expect((await gm.patch({ ark: "J1" })).status).toBe(422);
+    expect((await gm.patch({ ark: "H2" })).status).toBe(200);
+    const relocated = await live.next();
+    expect(relocated).toMatchObject({ ark: "H2", party: "D4" });
+    expect(relocated.sectors.find((sector) => sector.id === "H2")).toBeUndefined();
+
+    expect((await gm.sectors({ sector: "H2" }).patch({ pinned: true })).status).toBe(200);
+    expect(await live.next()).toMatchObject({ ark: "H2", expeditionPins: ["H2"] });
+    expect((await gm.sectors({ sector: "B2" }).patch({ pinned: true })).status).toBe(200);
+    expect((await live.next()).expeditionPins.sort()).toEqual(["B2", "H2"]);
+    expect((await gm.patch({ party: "H2" })).status).toBe(200);
+    expect(await live.next()).toMatchObject({ ark: "H2", party: "H2" });
+
+    expect((await gm.sectors({ sector: "H2" }).patch({ visibility: "hidden" })).status).toBe(200);
+    const hidden = await live.next();
+    expect(hidden).toMatchObject({ ark: "H2", party: null });
+    expect(hidden.expeditionPins.sort()).toEqual(["B2", "H2"]);
+    expect(hidden.sectors.find((sector) => sector.id === "H2")).toBeUndefined();
+
+    expect((await gm.sectors({ sector: "H2" }).patch({ pinned: false })).status).toBe(200);
+    expect(await live.next()).toMatchObject({ ark: "H2", expeditionPins: ["B2"] });
+
+    socket.close();
+    await server.app.stop(true);
+    server = start(dbPath);
+    const persisted = await treaty<typeof server.app>(server.url).api.zones({ id }).get({ query: { view: "player" } });
+    expect(persisted.data).toMatchObject({ ark: "H2", party: null, expeditionPins: ["B2"] });
+  } finally {
+    socket?.close();
+    if (server.app.server) await server.app.stop(true);
     rmSync(dir, { recursive: true, force: true });
   }
 });

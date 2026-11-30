@@ -11,9 +11,22 @@ const statusText: Record<Visibility, string> = {
   hidden: "Uncharted", revealed: "Revealed", explored: "Explored",
 };
 
+function SectorBadges(props: { ark: boolean; expedition: boolean; party: boolean }) {
+  return (
+    <Show when={props.ark || props.expedition || props.party}>
+      <div class="sector-markers">
+        <Show when={props.ark}><span class="ark-label"><Icon name="ark" size={15} /> Ark home base</span></Show>
+        <Show when={props.expedition}><span class="expedition-label"><Icon name="flag" size={15} /> Expedition pin</span></Show>
+        <Show when={props.party}><span class="party-label"><i /> Party is here</span></Show>
+      </div>
+    </Show>
+  );
+}
+
 export function SectorPanel(props: {
-  id: string; sector?: Sector; view: View; party: boolean; busy: boolean;
-  onVisibility: (visibility: Visibility) => void; onEdit: (sector: Sector) => void; onParty: () => void;
+  id: string; sector?: Sector; view: View; party: boolean; ark: boolean; expedition: boolean; busy: boolean;
+  onVisibility: (visibility: Visibility) => void; onEdit: (sector: Sector) => void;
+  onParty: () => void; onArk: () => void; onPin: () => void;
 }) {
   return (
     <section class="panel sector-panel" aria-label="Sector details">
@@ -25,6 +38,7 @@ export function SectorPanel(props: {
         <div class="panel-body empty-sector">
           <span class="empty-sector-icon"><Icon name="eyeOff" size={24} /></span>
           <h3>Uncharted sector</h3>
+          <SectorBadges ark={props.ark} expedition={props.expedition} party={props.party} />
           <p>Your GM will reveal this sector as you explore the Zone.</p>
         </div>
       }>{(area) => (
@@ -40,7 +54,7 @@ export function SectorPanel(props: {
             </Show>
           </div>
           <h3>{area().name || `Sector ${area().id}`}</h3>
-          <Show when={props.party}><span class="party-here"><span /> Party is here</span></Show>
+          <SectorBadges ark={props.ark} expedition={props.expedition} party={props.party} />
           <dl class="sector-facts">
             <div><dt><Icon name={terrainIcon[area().terrain]} size={15} /> Terrain</dt><dd>{area().terrain}</dd></div>
             <div><dt><Icon name="hazard" size={15} /> Rot level</dt><dd class={`rot-${area().rot.toLowerCase()}`}>{area().rot}</dd></div>
@@ -77,6 +91,14 @@ export function SectorPanel(props: {
                 onClick={props.onParty}>
                 <Icon name="pin" size={17} /> {props.party ? "Remove party marker" : "Move party here"}
               </button>
+              <div class="marker-actions">
+                <button class="button secondary-button ark-label" type="button" disabled={props.busy || props.ark}
+                  onClick={props.onArk}><Icon name="ark" size={16} /> Set Ark here</button>
+                <button class="button secondary-button expedition-label" type="button" disabled={props.busy}
+                  aria-pressed={props.expedition ? "true" : "false"} onClick={props.onPin}>
+                  <Icon name="flag" size={16} /> {props.expedition ? "Unpin sector" : "Pin sector"}
+                </button>
+              </div>
             </div>
           </Show>
         </div>

@@ -1,7 +1,7 @@
-import { COLUMNS, DEFAULT_GRID, sectorIds, type MapStroke, type Sector, type Terrain } from "./model";
+import { COLUMNS, DEFAULT_ARK, DEFAULT_GRID, sectorIds, type MapStroke, type Sector, type Terrain } from "./model";
 
 export const copenhagenGrid = DEFAULT_GRID;
-export const copenhagenStart = "E4";
+export const copenhagenStart = DEFAULT_ARK.copenhagen;
 
 type Point = [number, number];
 type Shape = { kind: MapStroke["kind"]; points: Point[]; area?: boolean };

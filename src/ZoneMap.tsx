@@ -100,6 +100,38 @@ function SectorArt(props: { sector: Sector }) {
   );
 }
 
+function SectorMarkers(props: { ark: boolean; party: boolean; expedition: boolean }) {
+  const active = createMemo(() => [
+    ...(props.ark ? ["ark"] : []),
+    ...(props.party ? ["party"] : []),
+    ...(props.expedition ? ["expedition"] : []),
+  ]);
+  return (
+    <g aria-hidden="true" pointer-events="none">
+      <For each={active()}>{(kind, index) => (
+        <g data-marker={kind} transform={`translate(${50 + (index() - (active().length - 1) / 2) * 30} 48) scale(${active().length > 1 ? .84 : 1})`}>
+          <Show when={kind === "ark"}>
+            <circle r="16" fill="#233930" stroke="#b1d2bb" stroke-width="1.5" />
+            <g fill="none" stroke="#d2e7ca" stroke-width="1.5" stroke-linejoin="round">
+              <path d="M-9 0 0-8l9 8v8H-9Z M-3 8V2h6v6" />
+            </g>
+          </Show>
+          <Show when={kind === "party"}>
+            <circle r="17" fill="#26251a" opacity=".65" />
+            <path d="M0-14 14 0 0 14-14 0Z" fill="#e0b86d" stroke="#342c1b" stroke-width="1.5" />
+            <path d="M0-6 4 4 0 2-4 4Z" fill="#302818" />
+          </Show>
+          <Show when={kind === "expedition"}>
+            <circle r="16" fill="#492c23" stroke="#e7a183" stroke-width="1.5" />
+            <path d="M-6 9V-9m0 1c5-4 8 4 14 0v9c-6 4-9-4-14 0" fill="none"
+              stroke="#f5bd9f" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" />
+          </Show>
+        </g>
+      )}</For>
+    </g>
+  );
+}
+
 type Point = { x: number; y: number };
 type Camera = Point & { z: number };
 type Dimensions = { width: number; height: number };
@@ -126,6 +158,7 @@ export function ZoneMap(props: {
   let moved = false;
   let gesture: { center: Point; distance: number; camera: Camera } | undefined;
   const byId = createMemo(() => new Map(props.atlas.sectors.map((sector) => [sector.id, sector])));
+  const expeditionPins = createMemo(() => new Set(props.atlas.expeditionPins));
 
   function pointer(event: PointerEvent) {
     const rect = svg.getBoundingClientRect();
@@ -178,13 +211,13 @@ export function ZoneMap(props: {
     if (!gesture) setDragging(false);
   }
 
-  function focusSector(id: string) {
+  function focusSector(id: string, center = false) {
     const { x, y } = position(id);
     const view = camera();
     const { width, height } = dimensions();
     const centerX = LEFT + x + 50;
     const centerY = TOP + y + 50;
-    if (centerX < view.x || centerX > view.x + width / view.z || centerY < view.y || centerY > view.y + height / view.z) {
+    if (center || centerX < view.x || centerX > view.x + width / view.z || centerY < view.y || centerY > view.y + height / view.z) {
       setCamera({ x: centerX - width / view.z / 2, y: centerY - height / view.z / 2, z: view.z });
     }
   }
@@ -215,6 +248,15 @@ export function ZoneMap(props: {
       <div class="map-toolbar flex items-center justify-between gap-3">
         <div class="map-toolbar-title flex items-center gap-2.5"><Icon name="map" size={17} /> <h2>{props.preview ? "Map preview" : "Zone survey"}</h2></div>
         <div class="map-toolbar-actions">
+          <Show when={!props.preview}>
+            <button class="quiet-button ark-shortcut" type="button" title="Find the Ark on the map"
+              aria-label={`Find the Ark in sector ${props.atlas.ark}`} onClick={() => {
+                focusSector(props.atlas.ark, true);
+                props.onSelect(props.atlas.ark);
+              }}>
+              <Icon name="ark" size={17} /> Ark <span>{props.atlas.ark}</span>
+            </button>
+          </Show>
           <Show when={props.view === "gm" && !props.preview}>
             <button class="quiet-button fog-button" type="button" aria-pressed={fog() ? "true" : "false"}
               aria-label={fog() ? "Fog overlay" : "Full GM view"}
@@ -289,10 +331,20 @@ export function ZoneMap(props: {
               const hidden = () => !props.preview && (!sector() || (fog() && sector()?.visibility === "hidden"));
               const selected = () => id === props.selected;
               const party = () => id === props.atlas.party;
+              const ark = () => id === props.atlas.ark;
+              const expedition = () => expeditionPins().has(id);
+              const hasMarker = () => party() || ark() || expedition();
+              const label = () => {
+                const name = hidden() ? "" : sector()?.name;
+                if (name && (hasMarker() || selected() || props.preview || props.atlas.source === "copenhagen")) {
+                  return name.length > 20 ? `${name.slice(0, 18)}…` : name;
+                }
+                return ark() ? "The Ark" : expedition() ? "Expedition" : "";
+              };
               return (
                 <g class="sector-hit" transform={`translate(${x} ${y})`} data-sector={id}
                   role="button" tabindex={id === (props.selected || ids()[0]) ? 0 : -1} aria-pressed={selected() ? "true" : "false"}
-                  aria-label={`Sector ${id}: ${sector()?.name || (hidden() ? "Uncharted" : sector()?.terrain)}${party() ? ", party location" : ""}`}
+                  aria-label={`Sector ${id}: ${sector()?.name || (hidden() ? "Uncharted" : sector()?.terrain)}${ark() ? ", the Ark" : ""}${party() ? ", party location" : ""}${expedition() ? ", expedition pin" : ""}`}
                   onClick={(event) => { if (!moved || event.detail === 0) props.onSelect(id); }}
                   onKeyDown={(event) => keyboard(event, id)}>
                   <g clip-path="url(#sector-clip)">
@@ -312,20 +364,16 @@ export function ZoneMap(props: {
                     </Show>
                     <rect class="sector-hover" width="100" height="100" fill="#fff1c7" opacity="0" />
                     <text x="8" y="16" class="cell-label" fill={hidden() ? "#7c8270" : "#eee2b6"}>{id}</text>
-                    <Show when={hidden()}>
+                    <Show when={hidden() && !hasMarker()}>
                       <text x="50" y="58" text-anchor="middle" class="fog-mark" fill="#838875" opacity=".43">?</text>
                     </Show>
-                    <Show when={!hidden() && sector()?.name && (selected() || party() || props.preview || props.atlas.source === "copenhagen")}>
-                      <text x="50" y="81" text-anchor="middle" class="poi-label">{(sector()?.name ?? "").length > 20 ? `${sector()?.name.slice(0, 18)}…` : sector()?.name}</text>
+                    <Show when={label()}>
+                      <text x="50" y="81" text-anchor="middle" class="poi-label">{label()}</text>
                     </Show>
-                    <Show when={party()}>
-                      <g transform="translate(50 48)" aria-hidden="true">
-                        <circle r="18" fill="#26251a" opacity=".65" />
-                        <path d="M0-14 14 0 0 14-14 0Z" fill="#e0b86d" stroke="#342c1b" stroke-width="1.5" />
-                        <path d="M0-6 4 4 0 2-4 4Z" fill="#302818" />
-                      </g>
+                    <Show when={hasMarker()}>
+                      <SectorMarkers ark={ark()} party={party()} expedition={expedition()} />
                     </Show>
-                    <Show when={selected() && !party() && !hidden()}>
+                    <Show when={selected() && !hasMarker() && !hidden()}>
                       <g transform="translate(50 48)" aria-hidden="true">
                         <circle r="12" fill="#30291b" stroke="#ebc67d" stroke-width="1.4"/>
                         <circle r="3.6" fill="#ebc67d"/>
@@ -354,10 +402,15 @@ export function ZoneMap(props: {
             <span><i class="key hidden-key" /> Uncharted</span>
             <span><i class="key revealed-key" /> Revealed</span>
             <span><i class="key explored-key" /> Explored</span>
+            <span><i class="key ark-key" /> Ark</span>
             <span><i class="key party-key" /> Party</span>
+            <span><i class="key expedition-key" /> Expedition pin</span>
           </div>
         }>
-          <div class="legend"><span><i class="key party-key" /> {props.atlas.party ? `Party starts in ${props.atlas.party}` : "No starting sector selected"}</span></div>
+          <div class="legend">
+            <span><i class="key ark-key" /> Ark in {props.atlas.ark}</span>
+            <span><i class="key party-key" /> {props.atlas.party ? `Party starts in ${props.atlas.party}` : "No starting sector selected"}</span>
+          </div>
         </Show>
         <span class="map-dimensions">{columns().length} × {rows().length} sectors</span>
       </div>

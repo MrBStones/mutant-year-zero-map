@@ -15,11 +15,13 @@ Open [the development app](http://localhost:5173). Vite serves the UI on port 51
 
 Select a sector to edit its name, terrain, Rot level, field notes, or private GM notes. Reveal, hide, or mark sectors explored, and move the party marker as needed. Moving the party to an uncharted sector reveals it. Hiding the occupied sector removes the marker. Use **Fog overlay** to inspect the full map in the GM workspace. Use **Share map** to copy the read-only player link. Players can select sectors, pinch or button-zoom, and pan a zoomed map. Changes arrive without refreshing the page.
 
+The Ark is a permanent marker independent of the party. Select a sector and use **Set Ark here** to relocate it, or select **Ark** on the map toolbar to find it. Use **Pin sector** and **Unpin sector** to mark expedition destinations. Both markers appear for players through fog, while the sector’s terrain, artwork, and notes stay hidden until revealed.
+
 ## Create a campaign map
 
 Open **New map** in the GM workspace. Choose the Copenhagen preset, draw on a blank grid by editing sectors after creation, or upload a PNG, JPEG, or WebP up to 15 MB. Copenhagen uses an original 9 × 7 schematic with selected landmarks. Blank and image maps support 4 to 16 rows and columns. Uploaded images are center-cropped to fit the selected grid.
 
-Click the preview or use **Starting sector** to place the party. That sector begins revealed. All other sectors start under fog. Each map creates a separate campaign with its own player link. Open recent campaigns from the creation screen in the browser profile that created them.
+Click the preview or use **Starting sector** to place the party. That sector begins revealed and is the initial Ark location. Without a starting sector, the Ark defaults to Rådhuspladsen (E4) on Copenhagen maps or A1 on blank and uploaded maps. Other sectors start under fog. Each map creates a separate campaign with its own player link. Open recent campaigns from the creation screen in the browser profile that created them.
 
 ```sh
 bun run check
