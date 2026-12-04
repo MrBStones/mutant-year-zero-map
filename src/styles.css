@@ -72,7 +72,11 @@ button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 .role-pill svg, .panel-heading svg, .map-toolbar-title svg { color: #c7a36c; }
 
 .main-shell { padding-top: 30px; }
-.campaign-head { margin-bottom: 23px; }
+.campaign-head:not([hidden]) { display: flex; align-items: end; justify-content: space-between; gap: .5rem 1rem; margin-bottom: 23px; }
+.campaign-head .role-pill { flex-shrink: 0; }
+.title-toggle svg { transform: rotate(90deg); }
+.title-toggle[aria-expanded="true"] svg { transform: rotate(-90deg); }
+.atlas-shell.title-collapsed { padding-top: 12px; }
 .eyebrow { display: flex; align-items: center; gap: .58rem; margin-bottom: 5px; color: #cab181; text-transform: uppercase; font-size: .79rem; font-weight: 700; letter-spacing: .17em; }
 .eyebrow span { width: 15px; height: 1px; background: #bc9658; }
 .campaign-title h1 { font-family: "Cormorant Garamond", Georgia, serif; font-size: clamp(2.6rem, 4.2vw, 4.1rem); color: #f0e7cd; font-weight: 700; letter-spacing: -.04em; line-height: .98; overflow-wrap: anywhere; }
@@ -184,11 +188,17 @@ button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 @media (max-width: 760px) {
   .atlas-layout { grid-template-columns: minmax(0, 1fr); }
   .main-shell { padding-top: 21px; }
-  .campaign-head { margin-bottom: 16px; }
+  .campaign-head:not([hidden]) { margin-bottom: 16px; }
   .brand-game { display: none; }
   .atlas-sidebar { gap: 12px; }
   .zoom-controls { position: static; grid-auto-flow: column; box-shadow: none; }
   .zoom-controls button + button { border-top: 0; border-left: 1px solid #414839; }
+}
+@media (max-width: 600px) {
+  .campaign-head .role-pill { display: none; }
+}
+@media (max-width: 600px) and (orientation: portrait) {
+  .atlas-layout .map-stage .zone-map { width: 100%; height: clamp(300px, 60svh, 640px); }
 }
 @media (max-width: 520px) {
   .app-shell { padding-inline: 12px; }

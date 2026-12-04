@@ -289,3 +289,37 @@ test("relocates the Ark and syncs independent expedition pins through fog", asyn
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("uses every sector of a 40 × 40 uploaded Zone", async () => {
+  const { app, url } = start(":memory:");
+  try {
+    const api = treaty<typeof app>(url).api.zones;
+    const jpeg = Buffer.from([255, 216, 255, 224, 0, 3, 0, 255, 217]);
+    const created = await api.create.post({
+      title: "Greater Zone", source: "image", columns: 40, rows: 40, startingSector: "AN40",
+      tiles: Array(1600).fill(jpeg.toString("base64")),
+    });
+    expect(created.status).toBe(201);
+    expect(created.data).toMatchObject({ ark: "AN40", party: "AN40", grid: { columns: 40, rows: 40 } });
+    expect(created.data?.sectors).toHaveLength(1600);
+    expect(new Set(created.data?.sectors.map(({ id }) => id)).size).toBe(1600);
+    const id = created.data!.id;
+    const headers = { cookie: created.response.headers.get("set-cookie")!.split(";")[0] };
+    const gm = treaty<typeof app>(url, { headers }).api.zones({ id });
+
+    expect((await gm.sectors({ sector: "AA19" }).patch({ name: "Outer harbour", pinned: true })).status).toBe(200);
+    const player = await api({ id }).get({ query: { view: "player" } });
+    expect(player.data?.expeditionPins).toEqual(["AA19"]);
+    expect(player.data?.sectors.map(({ id }) => id)).toEqual(["AN40"]);
+    const edgeArt = await fetch(`${url}/api/zones/${id}/sectors/AN40/art?view=player`);
+    expect(edgeArt.status).toBe(200);
+    expect(Buffer.from(await edgeArt.arrayBuffer())).toEqual(jpeg);
+    expect((await fetch(`${url}/api/zones/${id}/sectors/AA19/art?view=player`)).status).toBe(404);
+
+    expect((await api.create.post({
+      title: "Outside supported limits", source: "blank", columns: 41, rows: 40, startingSector: null,
+    })).status).toBe(422);
+  } finally {
+    await app.stop(true);
+  }
+});

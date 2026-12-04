@@ -1,4 +1,4 @@
-import { COLUMNS, DEFAULT_ARK, DEFAULT_GRID, sectorIds, type MapStroke, type Sector, type Terrain } from "./model";
+import { DEFAULT_ARK, DEFAULT_GRID, sectorCoordinates, sectorIds, type MapStroke, type Sector, type Terrain } from "./model";
 
 export const copenhagenGrid = DEFAULT_GRID;
 export const copenhagenStart = DEFAULT_ARK.copenhagen;
@@ -66,8 +66,9 @@ function clipPolygon(points: Point[], x: number, y: number) {
 }
 
 function pathsFor(id: string): MapStroke[] {
-  const x = COLUMNS.indexOf(id[0]) * 100;
-  const y = (Number(id.slice(1)) - 1) * 100;
+  const { column, row } = sectorCoordinates(id)!;
+  const x = column * 100;
+  const y = row * 100;
   const local = (point: Point) => `${(point[0] - x).toFixed(1)} ${(point[1] - y).toFixed(1)}`;
   return geography.flatMap(({ kind, points, area }) => {
     if (area) {
@@ -85,6 +86,6 @@ function pathsFor(id: string): MapStroke[] {
 }
 
 export const copenhagenSectors: Sector[] = sectorIds(copenhagenGrid).map((id) => {
-  const [name, terrain] = places[id] ?? ["", COLUMNS.indexOf(id[0]) >= 7 ? "Water" : "Ruins"];
+  const [name, terrain] = places[id] ?? ["", sectorCoordinates(id)!.column >= 7 ? "Water" : "Ruins"];
   return { id, name, terrain, rot: terrain === "Water" ? "High" : "Low", visibility: "hidden", description: "", strokes: pathsFor(id) };
 });

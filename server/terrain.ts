@@ -1,4 +1,4 @@
-import { COLUMNS, DEFAULT_GRID, sectorIds, type MapStroke, type Rot, type Terrain, type Visibility } from "../src/model";
+import { DEFAULT_GRID, sectorCoordinates, sectorIds, type MapStroke, type Rot, type Terrain, type Visibility } from "../src/model";
 
 const ground: Record<string, Terrain> = {
   R: "Ruins", F: "Forest", M: "Marsh", W: "Water", O: "Open ground", X: "Wasteland",
@@ -77,8 +77,9 @@ function clipSegment(a: Point, b: Point, x: number, y: number, bleed: number) {
 }
 
 export function strokesFor(id: string): MapStroke[] {
-  const x = COLUMNS.indexOf(id[0]) * 100;
-  const y = (Number(id.slice(1)) - 1) * 100;
+  const { column, row } = sectorCoordinates(id)!;
+  const x = column * 100;
+  const y = row * 100;
   return lines.flatMap(({ kind, points }) => {
     // Only retain the small overlap required to draw a continuous stroke at the sector edge.
     const bleed = kind === "river" ? 17 : kind === "stream" ? 9 : 4;
@@ -93,8 +94,8 @@ export function strokesFor(id: string): MapStroke[] {
 }
 
 export const startingSectors = sectorIds(DEFAULT_GRID).map((id) => {
-  const row = Number(id.slice(1)) - 1;
-  const terrain = ground[terrainRows[row][COLUMNS.indexOf(id[0])]];
+  const { column, row } = sectorCoordinates(id)!;
+  const terrain = ground[terrainRows[row][column]];
   const [name, rot, description, gmNotes = ""] = locations[id] ?? ["", terrain === "Water" ? "High" : "Low", ""];
   const visibility: Visibility = explored.has(id) ? "explored" : revealed.has(id) ? "revealed" : "hidden";
   return { id, name, terrain, rot, description, gmNotes, visibility };

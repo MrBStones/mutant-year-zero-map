@@ -5,7 +5,7 @@ import { campaignHistory, rememberCampaign, storedCampaign } from "./CampaignHis
 import { copenhagenGrid, copenhagenSectors, copenhagenStart } from "./copenhagen";
 import { Icon, type IconName } from "./Icon";
 import {
-  containsSector, DEFAULT_ARK, DEFAULT_GRID, MAX_GRID_SIZE, MAX_MAP_LENGTH, MAX_TILE_LENGTH,
+  containsSector, DEFAULT_ARK, DEFAULT_CUSTOM_GRID, MAX_GRID_SIZE, MAX_MAP_LENGTH, MAX_TILE_LENGTH,
   MIN_GRID_SIZE, sectorIds, type Atlas, type Grid, type MapSource,
 } from "./model";
 import { ZoneMap } from "./ZoneMap";
@@ -53,8 +53,8 @@ function imageTiles(image: HTMLImageElement, grid: Grid) {
 export function MapCreator() {
   const [source, setSource] = createSignal<MapSource>("copenhagen");
   const [title, setTitle] = createSignal("Copenhagen Zone");
-  const [columns, setColumns] = createSignal(String(DEFAULT_GRID.columns));
-  const [rows, setRows] = createSignal(String(DEFAULT_GRID.rows));
+  const [columns, setColumns] = createSignal(String(DEFAULT_CUSTOM_GRID.columns));
+  const [rows, setRows] = createSignal(String(DEFAULT_CUSTOM_GRID.rows));
   const [start, setStart] = createSignal<string | null>(copenhagenStart);
   const [picked, setPicked] = createSignal<{ url: string; name: string; image: HTMLImageElement }>();
   const [loadingImage, setLoadingImage] = createSignal(false);
@@ -67,8 +67,8 @@ export function MapCreator() {
   let imageUrl: string | undefined;
 
   const grid = createMemo<Grid>(() => source() === "copenhagen" ? copenhagenGrid : ({
-    columns: validSize(columns()) ? Number(columns()) : DEFAULT_GRID.columns,
-    rows: validSize(rows()) ? Number(rows()) : DEFAULT_GRID.rows,
+    columns: validSize(columns()) ? Number(columns()) : DEFAULT_CUSTOM_GRID.columns,
+    rows: validSize(rows()) ? Number(rows()) : DEFAULT_CUSTOM_GRID.rows,
   }));
   const ids = createMemo(() => sectorIds(grid()));
   const party = createMemo(() => {
@@ -231,6 +231,7 @@ export function MapCreator() {
                   <label>Rows<input class="creator-input" type="number" min={MIN_GRID_SIZE} max={MAX_GRID_SIZE} required
                     value={rows()} disabled={busy()} onInput={(event) => setRows(event.currentTarget.value)} /></label>
                 </div>
+                <p class="creator-hint">About {Math.round(grid().columns * 1.609)} × {Math.round(grid().rows * 1.609)} km at one mile per sector.</p>
               </Show>
               <label>Starting sector
                 <select class="creator-input" disabled={busy()} onChange={(event) => setStart(event.currentTarget.value || null)}>

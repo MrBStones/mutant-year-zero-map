@@ -1,10 +1,11 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { Icon } from "./Icon";
-import { COLUMNS, MAX_GRID_SIZE, sectorIds, type Atlas, type Sector, type Terrain, type View } from "./model";
+import { COLUMNS, MAX_GRID_SIZE, sectorCoordinates, sectorIds, type Atlas, type Sector, type Terrain, type View } from "./model";
 
 const LEFT = 28;
 const TOP = 24;
-const BASE_CAMERA = { x: 0, y: 0, z: 1 };
+const DETAILED_TERRAIN_LIMIT = 256;
 const colors: Record<Terrain, [string, string, string]> = {
   "Ruins": ["#867956", "#665f44", "#aaa077"],
   "Forest": ["#666b48", "#383f2e", "#96956b"],
@@ -15,7 +16,8 @@ const colors: Record<Terrain, [string, string, string]> = {
 };
 
 function position(id: string) {
-  return { x: COLUMNS.indexOf(id[0]) * 100, y: (Number(id.slice(1)) - 1) * 100 };
+  const { column, row } = sectorCoordinates(id)!;
+  return { x: column * 100, y: row * 100 };
 }
 
 function makeTexture(seed: number) {
@@ -29,13 +31,16 @@ function makeTexture(seed: number) {
     angle: random() * 60 - 30, opacity: .12 + random() * .4,
   }));
 }
-const textures = new Map(sectorIds({ columns: MAX_GRID_SIZE, rows: MAX_GRID_SIZE }).map((id, index) => [id, makeTexture(index * 7919 + 140)]));
 const contours = Array.from({ length: 10 }, (_, index) => index);
 const waves = Array.from({ length: 16 }, (_, index) => index);
 
 function SectorArt(props: { sector: Sector }) {
   const palette = () => colors[props.sector.terrain];
-  const texture = () => textures.get(props.sector.id)!;
+  const id = createMemo(() => props.sector.id);
+  const texture = createMemo(() => {
+    const { column, row } = sectorCoordinates(id())!;
+    return makeTexture((row * MAX_GRID_SIZE + column) * 7919 + 140);
+  });
   const waveMarks = createMemo(() => waves.map((index) => texture()[index * 3]));
   const forest = () => props.sector.terrain === "Forest";
   const ruins = () => props.sector.terrain === "Ruins";
@@ -134,31 +139,74 @@ function SectorMarkers(props: { ark: boolean; party: boolean; expedition: boolea
 
 type Point = { x: number; y: number };
 type Camera = Point & { z: number };
-type Dimensions = { width: number; height: number };
-const constrain = ({ x, y, z }: Camera, { width, height }: Dimensions): Camera => ({
-  x: Math.min(width - width / z, Math.max(0, x)),
-  y: Math.min(height - height / z, Math.max(0, y)),
-  z,
-});
+
+function sectorCenter(id: string) {
+  const { x, y } = position(id);
+  return { x: LEFT + x + 50, y: TOP + y + 50 };
+}
+
+function constrainCenter(center: number, mapSize: number, viewSize: number) {
+  if (viewSize >= mapSize) return mapSize / 2;
+  const half = viewSize / 2;
+  return Math.min(mapSize - half, Math.max(half, center));
+}
 
 export function ZoneMap(props: {
   atlas: Atlas; view: View; selected: string; onSelect: (id: string) => void;
-  preview?: boolean; previewImage?: string; simple?: boolean;
+  preview?: boolean; previewImage?: string; simple?: boolean; titleControl?: JSX.Element;
 }) {
-  const [rawCamera, setCamera] = createSignal(BASE_CAMERA);
+  const [rawCamera, setCamera] = createSignal<Camera>();
+  const [viewportAspect, setViewportAspect] = createSignal<number>();
+  const initialSector = untrack(() => props.selected || props.atlas.ark);
   const columns = createMemo(() => COLUMNS.slice(0, props.atlas.grid.columns));
   const rows = createMemo(() => Array.from({ length: props.atlas.grid.rows }, (_, index) => index + 1));
   const ids = createMemo(() => sectorIds(props.atlas.grid));
+  const largeMap = () => ids().length > DETAILED_TERRAIN_LIMIT;
+  const maxZoom = () => Math.max(3.5, Math.max(columns().length, rows().length) / 4);
   const dimensions = createMemo(() => ({ width: 100 * columns().length + 52, height: 100 * rows().length + 46 }));
-  const camera = createMemo(() => constrain(rawCamera(), dimensions()));
+  const mapAspect = () => dimensions().width / dimensions().height;
+  const frame = createMemo(() => {
+    const { width, height } = dimensions();
+    const aspect = viewportAspect() ?? mapAspect();
+    // At 1× the whole map fits in the measured SVG viewport.
+    return { width: Math.max(width, height * aspect), height: Math.max(height, width / aspect) };
+  });
+  const camera = createMemo(() => {
+    const { width, height } = dimensions();
+    const fit = frame();
+    const coverZoom = Math.max(fit.width / width, fit.height / height);
+    const { x, y, z: requestedZoom } = rawCamera() ?? {
+      ...sectorCenter(initialSector),
+      z: coverZoom < 1.02 ? 1 : Math.min(2.25, coverZoom),
+    };
+    const z = Math.min(maxZoom(), requestedZoom);
+    return { x: constrainCenter(x, width, fit.width / z), y: constrainCenter(y, height, fit.height / z), z };
+  });
+  const viewBox = createMemo(() => {
+    const { x, y, z } = camera();
+    const width = frame().width / z;
+    const height = frame().height / z;
+    return { x: x - width / 2, y: y - height / 2, width, height };
+  });
   const [fog, setFog] = createSignal(true);
   const [dragging, setDragging] = createSignal(false);
   let svg!: SVGSVGElement;
+  let resizeObserver: ResizeObserver | undefined;
   const fingers = new Map<number, Point>();
   let moved = false;
   let gesture: { center: Point; distance: number; camera: Camera } | undefined;
   const byId = createMemo(() => new Map(props.atlas.sectors.map((sector) => [sector.id, sector])));
   const expeditionPins = createMemo(() => new Set(props.atlas.expeditionPins));
+
+  function observeViewport(element: SVGSVGElement) {
+    svg = element;
+    resizeObserver = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (width > 0 && height > 0) setViewportAspect(width / height);
+    });
+    resizeObserver.observe(element);
+  }
+  onCleanup(() => resizeObserver?.disconnect());
 
   function pointer(event: PointerEvent) {
     const rect = svg.getBoundingClientRect();
@@ -168,16 +216,19 @@ export function ZoneMap(props: {
   function touchGeometry() {
     const [one, two] = fingers.values();
     return two
-      ? { center: { x: (one.x + two.x) / 2, y: (one.y + two.y) / 2 }, distance: Math.max(.01, Math.hypot(two.x - one.x, two.y - one.y)) }
+      ? {
+          center: { x: (one.x + two.x) / 2, y: (one.y + two.y) / 2 },
+          distance: Math.max(.01, Math.hypot((two.x - one.x) * (viewportAspect() ?? mapAspect()), two.y - one.y)),
+        }
       : { center: one, distance: 1 };
   }
 
   function zoomAt(original: Camera, start: Point, end: Point, scale: number) {
-    const z = Math.min(3.5, Math.max(1, original.z * scale));
-    const { width, height } = dimensions();
+    const z = Math.min(maxZoom(), Math.max(1, original.z * scale));
+    const { width, height } = frame();
     setCamera({
-      x: original.x + start.x * width / original.z - end.x * width / z,
-      y: original.y + start.y * height / original.z - end.y * height / z,
+      x: original.x + (start.x - .5) * width / original.z - (end.x - .5) * width / z,
+      y: original.y + (start.y - .5) * height / original.z - (end.y - .5) * height / z,
       z,
     });
   }
@@ -185,6 +236,11 @@ export function ZoneMap(props: {
   function zoomBy(scale: number) {
     const center = { x: .5, y: .5 };
     zoomAt(camera(), center, center, scale);
+  }
+
+  function fitMap() {
+    const { width, height } = dimensions();
+    setCamera({ x: width / 2, y: height / 2, z: 1 });
   }
 
   function start(event: PointerEvent) {
@@ -212,13 +268,10 @@ export function ZoneMap(props: {
   }
 
   function focusSector(id: string, center = false) {
-    const { x, y } = position(id);
-    const view = camera();
-    const { width, height } = dimensions();
-    const centerX = LEFT + x + 50;
-    const centerY = TOP + y + 50;
-    if (center || centerX < view.x || centerX > view.x + width / view.z || centerY < view.y || centerY > view.y + height / view.z) {
-      setCamera({ x: centerX - width / view.z / 2, y: centerY - height / view.z / 2, z: view.z });
+    const { x, y } = sectorCenter(id);
+    const view = viewBox();
+    if (center || x < view.x || x > view.x + view.width || y < view.y || y > view.y + view.height) {
+      setCamera({ x, y, z: camera().z });
     }
   }
 
@@ -246,7 +299,10 @@ export function ZoneMap(props: {
   return (
     <section class={props.preview ? "map-card map-preview min-w-0" : "map-card min-w-0"} aria-label={props.preview ? "Map preview" : "Interactive zone map"}>
       <div class="map-toolbar flex items-center justify-between gap-3">
-        <div class="map-toolbar-title flex items-center gap-2.5"><Icon name="map" size={17} /> <h2>{props.preview ? "Map preview" : "Zone survey"}</h2></div>
+        <div class="map-toolbar-title flex items-center gap-2.5">
+          {props.titleControl ?? <Icon name="map" size={17} />}
+          <h2>{props.preview ? "Map preview" : "Zone survey"}</h2>
+        </div>
         <div class="map-toolbar-actions">
           <Show when={!props.preview}>
             <button class="quiet-button ark-shortcut" type="button" title="Find the Ark on the map"
@@ -267,18 +323,18 @@ export function ZoneMap(props: {
             </button>
           </Show>
           <div class="zoom-controls" aria-label="Map zoom">
-            <button type="button" aria-label="Zoom in" title="Zoom in" disabled={camera().z >= 3.5} onClick={() => zoomBy(1.35)}><Icon name="plus" size={17} /></button>
+            <button type="button" aria-label="Zoom in" title="Zoom in" disabled={camera().z >= maxZoom()} onClick={() => zoomBy(1.35)}><Icon name="plus" size={17} /></button>
             <button type="button" aria-label="Zoom out" title="Zoom out" disabled={camera().z <= 1} onClick={() => zoomBy(1 / 1.35)}><Icon name="minus" size={17} /></button>
-            <button type="button" aria-label="Fit map" title="Fit map" onClick={() => setCamera(BASE_CAMERA)}><Icon name="fit" size={16} /></button>
+            <button type="button" aria-label="Fit map" title="Fit map" onClick={fitMap}><Icon name="fit" size={16} /></button>
           </div>
         </div>
       </div>
       <div class="map-stage">
-        <svg class={`zone-map${dragging() ? " dragging" : ""}${rows().length > columns().length * 1.3 ? " tall-grid" : ""}`} ref={svg}
-          viewBox={`${camera().x} ${camera().y} ${dimensions().width / camera().z} ${dimensions().height / camera().z}`}
+        <svg class={`zone-map${dragging() ? " dragging" : ""}${rows().length > columns().length * 1.3 ? " tall-grid" : ""}`} ref={observeViewport}
+          viewBox={`${viewBox().x} ${viewBox().y} ${viewBox().width} ${viewBox().height}`}
           style={{
             "aspect-ratio": `${dimensions().width} / ${dimensions().height}`,
-            "--map-aspect": dimensions().width / dimensions().height,
+            "--map-aspect": mapAspect(),
           }}
           aria-label="Zone sectors. Use arrow keys to move between sectors." role="group"
           onPointerDown={start} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish} onPointerLeave={(event) => {
@@ -349,9 +405,17 @@ export function ZoneMap(props: {
                   onKeyDown={(event) => keyboard(event, id)}>
                   <g clip-path="url(#sector-clip)">
                     <Show when={sector() && !props.simple && !props.previewImage ? sector() : undefined}>{(area) => (
-                      <Show when={area().hasArt} fallback={<SectorArt sector={area()} />}>
-                        <image href={`/api/zones/${props.atlas.id}/sectors/${id}/art?view=${props.view}`}
-                          width="100" height="100" aria-hidden="true" pointer-events="none" />
+                      <Show when={area().hasArt} fallback={
+                        <Show when={!largeMap()} fallback={
+                          <rect width="100" height="100" fill={colors[area().terrain][0]} pointer-events="none" />
+                        }>
+                          <SectorArt sector={area()} />
+                        </Show>
+                      }>
+                        <Show when={!largeMap() || !hidden()}>
+                          <image href={`/api/zones/${props.atlas.id}/sectors/${id}/art?view=${props.view}`}
+                            width="100" height="100" aria-hidden="true" pointer-events="none" />
+                        </Show>
                       </Show>
                     )}</Show>
                     <Show when={hidden()}>

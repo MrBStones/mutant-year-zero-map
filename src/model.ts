@@ -1,7 +1,11 @@
-export const COLUMNS = "ABCDEFGHIJKLMNOP".split("");
 export const MIN_GRID_SIZE = 4;
-export const MAX_GRID_SIZE = COLUMNS.length;
+export const MAX_GRID_SIZE = 40;
+const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
+export const COLUMNS = [...alphabet, ...alphabet.map((letter) => `A${letter}`)].slice(0, MAX_GRID_SIZE);
+export const SECTOR_ID_PATTERN = `^(${COLUMNS.join("|")})(${Array.from({ length: MAX_GRID_SIZE }, (_, index) => index + 1).join("|")})$`;
+const sectorIdPattern = new RegExp(SECTOR_ID_PATTERN);
 export const DEFAULT_GRID = { columns: 9, rows: 7 } as const;
+export const DEFAULT_CUSTOM_GRID = { columns: 30, rows: 19 } as const;
 
 export type Grid = { columns: number; rows: number };
 
@@ -11,10 +15,14 @@ export function sectorIds(grid: Grid) {
   ).flat();
 }
 
+export function sectorCoordinates(id: string) {
+  const match = sectorIdPattern.exec(id);
+  if (match?.[0] === id) return { column: COLUMNS.indexOf(match[1]), row: Number(match[2]) - 1 };
+}
+
 export function containsSector(grid: Grid, id: string) {
-  const row = Number(id.slice(1));
-  const column = COLUMNS.indexOf(id[0]);
-  return column >= 0 && column < grid.columns && Number.isInteger(row) && row >= 1 && row <= grid.rows;
+  const sector = sectorCoordinates(id);
+  return !!sector && sector.column < grid.columns && sector.row < grid.rows;
 }
 
 export const TERRAINS = ["Ruins", "Forest", "Marsh", "Water", "Open ground", "Wasteland"] as const;

@@ -17,9 +17,13 @@ Select a sector to edit its name, terrain, Rot level, field notes, or private GM
 
 The Ark is a permanent marker independent of the party. Select a sector and use **Set Ark here** to relocate it, or select **Ark** on the map toolbar to find it. Use **Pin sector** and **Unpin sector** to mark expedition destinations. Both markers appear for players through fog, while the sector’s terrain, artwork, and notes stay hidden until revealed.
 
+Use the arrow beside **Zone survey** to show or hide the campaign title. In portrait phone layouts the map opens closer to the selected sector. Drag to explore or select **Fit map** to see the full grid.
+
 ## Create a campaign map
 
-Open **New map** in the GM workspace. Choose the Copenhagen preset, draw on a blank grid by editing sectors after creation, or upload a PNG, JPEG, or WebP up to 15 MB. Copenhagen uses an original 9 × 7 schematic with selected landmarks. Blank and image maps support 4 to 16 rows and columns. Uploaded images are center-cropped to fit the selected grid.
+Open **New map** in the GM workspace. Choose the Copenhagen preset, draw on a blank grid by editing sectors after creation, or upload a PNG, JPEG, or WebP up to 15 MB. Copenhagen uses an original 9 × 7 city schematic with selected landmarks. Blank and uploaded maps default to 30 × 19 sectors and support 4 to 40 rows and columns. Columns continue from Z to AA. Uploaded images are center-cropped to fit the selected grid.
+
+The rules use sectors roughly one mile across and suggest a Zone at least 20 miles wide. The 30 × 19 default matches the labelled grids of the published examples and covers about 48 × 31 km at that scale. [The Big Smoke map](https://freeleaguepublishing.com/wp-content/uploads/2023/08/The_Big_Smoke.pdf) · [The Dead Apple map](https://freeleaguepublishing.com/wp-content/uploads/2023/08/The_Dead_Apple.pdf)
 
 Click the preview or use **Starting sector** to place the party. That sector begins revealed and is the initial Ark location. Without a starting sector, the Ark defaults to Rådhuspladsen (E4) on Copenhagen maps or A1 on blank and uploaded maps. Other sectors start under fog. Each map creates a separate campaign with its own player link. Open recent campaigns from the creation screen in the browser profile that created them.
 

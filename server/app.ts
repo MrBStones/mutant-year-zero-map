@@ -4,7 +4,7 @@ import { Elysia, t } from "elysia";
 import { copenhagenGrid, copenhagenSectors } from "../src/copenhagen";
 import {
   containsSector, DEFAULT_ARK, DEFAULT_GRID, MAP_SOURCES, MAX_GRID_SIZE, MAX_MAP_LENGTH, MAX_TILE_LENGTH,
-  MIN_GRID_SIZE, ROT_LEVELS, TERRAINS, VISIBILITIES, sectorIds,
+  MIN_GRID_SIZE, ROT_LEVELS, SECTOR_ID_PATTERN, TERRAINS, VISIBILITIES, sectorIds,
   type Atlas, type Grid, type View,
 } from "../src/model";
 import { campaigns, openDatabase, sectors } from "./db";
@@ -12,7 +12,7 @@ import { startingSectors, strokesFor } from "./terrain";
 
 const role = t.Union([t.Literal("gm"), t.Literal("player")]);
 const roomParams = t.Object({ id: t.String({ pattern: "^[a-f0-9]{32}$" }) });
-const sectorId = t.String({ pattern: "^[A-P](?:[1-9]|1[0-6])$" });
+const sectorId = t.String({ pattern: SECTOR_ID_PATTERN });
 const sectorParams = t.Object({ ...roomParams.properties, sector: sectorId });
 const gridSize = t.Integer({ minimum: MIN_GRID_SIZE, maximum: MAX_GRID_SIZE });
 const { image: sectorImage, ...sectorColumns } = getTableColumns(sectors);
@@ -91,7 +91,12 @@ export function createApp(options: { dbPath: string; origin?: string; assets?: s
       const created = tx.insert(campaigns).values({
         id, owner: digest(secret), title, source, party, ark: party ?? DEFAULT_ARK[source], ...grid,
       }).returning().get();
-      tx.insert(sectors).values(areas.map((sector) => ({ ...sector, campaignId: id }))).run();
+      // Keep each insert below SQLite's variable limit, including image tiles.
+      const batchSize = 80;
+      for (let offset = 0; offset < areas.length; offset += batchSize) {
+        const batch = areas.slice(offset, offset + batchSize);
+        tx.insert(sectors).values(batch.map((sector) => ({ ...sector, campaignId: id }))).run();
+      }
       return created;
     });
     return { secret, campaign };
