@@ -16,24 +16,12 @@ import "./styles.css";
 const roomPath = /^\/(gm|play)\/([a-f0-9]{32})\/?$/;
 const route = location.pathname.match(roomPath);
 const view: View = route?.[1] === "play" ? "player" : "gm";
-const titlePreferenceKey = `zone-atlas.title-collapsed.${view}`;
 type Connection = "connecting" | "live" | "reconnecting";
 type EditState = { mode: "share" } | { mode: "title" } | { mode: "sector"; sector: Sector };
-
-function initialTitleCollapsed() {
-  try {
-    const preference = localStorage.getItem(titlePreferenceKey);
-    if (preference === "true" || preference === "false") return preference === "true";
-  } catch {
-    // The title can still be toggled when browser storage is unavailable.
-  }
-  return matchMedia("(max-width: 600px) and (orientation: portrait)").matches;
-}
 
 function AtlasApp() {
   const [atlas, setAtlas] = createSignal<Atlas>();
   const [selected, setSelected] = createSignal(view === "gm" ? "E4" : "D4");
-  const [titleCollapsed, setTitleCollapsed] = createSignal(initialTitleCollapsed());
   const [connection, setConnection] = createSignal<Connection>("connecting");
   const [loadError, setLoadError] = createSignal("");
   const [pings, setPings] = createSignal<SectorPing[]>([]);
@@ -60,13 +48,6 @@ function AtlasApp() {
   const selectedSector = createMemo(() => atlas()?.sectors.find((sector) => sector.id === selected()));
   const playerUrl = () => `${location.origin}/play/${atlas()?.id ?? ""}`;
   const connectionText = () => ({ connecting: "Connecting", live: "Live", reconnecting: "Reconnecting" })[connection()];
-  const titleToggleLabel = () => titleCollapsed() ? "Expand title" : "Collapse title";
-
-  function toggleTitle() {
-    const collapsed = !titleCollapsed();
-    setTitleCollapsed(collapsed);
-    try { localStorage.setItem(titlePreferenceKey, String(collapsed)); } catch {}
-  }
 
   function applySnapshot(snapshot: Atlas) {
     setAtlas((current) => {
@@ -264,7 +245,10 @@ function AtlasApp() {
 
   return (
     <>
-      <AppHeader>
+      <AppHeader campaignTitle={atlas()?.title} titleAction={view === "gm" ? (
+        <button class="icon-button" type="button" aria-label="Rename campaign" title="Rename campaign"
+          onClick={() => openDialog({ mode: "title" })}><Icon name="edit" size={17} /></button>
+      ) : undefined}>
         <Show when={atlas()}>
           <div class="header-actions flex items-center gap-2">
             <span class={`live-indicator ${connection()}`} role="status">
@@ -285,7 +269,7 @@ function AtlasApp() {
         </Show>
       </AppHeader>
 
-      <main class={`app-shell main-shell atlas-shell${atlas() && titleCollapsed() ? " title-collapsed" : ""}`}>
+      <main class="app-shell main-shell">
         <Show when={atlas()} fallback={
           <div class="load-panel" aria-live="polite">
             <Show when={loadError()} fallback={<p>Opening the atlas…</p>}>
@@ -300,27 +284,10 @@ function AtlasApp() {
           </div>
         }>{(current) => (
           <>
-            <div id="campaign-heading" class="campaign-head" hidden={titleCollapsed()}>
-              <div class="campaign-title flex min-w-0 items-center gap-2 sm:gap-3">
-                <h1>{current().title}</h1>
-                <Show when={view === "gm"}>
-                  <button class="icon-button title-edit" type="button" aria-label="Rename campaign" title="Rename campaign"
-                    onClick={() => openDialog({ mode: "title" })}><Icon name="edit" size={17} /></button>
-                </Show>
-              </div>
-            </div>
-
             <div class="atlas-layout">
               <ZoneMap atlas={current()} view={view} selected={selected()} onSelect={(id) => { setSelected(id); setActionError(""); }}
                 pings={pings()} onPing={view === "player" ? pingSector : undefined}
-                pingDisabled={connection() !== "live" || pingCoolingDown()}
-                titleControl={
-                  <button class="icon-button title-toggle" type="button" aria-controls="campaign-heading"
-                    aria-expanded={titleCollapsed() ? "false" : "true"} aria-label={titleToggleLabel()}
-                    title={titleToggleLabel()} onClick={toggleTitle}>
-                    <Icon name="chevron" size={18} />
-                  </button>
-                } />
+                pingDisabled={connection() !== "live" || pingCoolingDown()} />
               <aside class="atlas-sidebar flex min-w-0 flex-col gap-4">
                 <SectorPanel id={selected()} sector={selectedSector()} view={view} busy={busy()}
                   party={current().party === selected()} ark={current().ark === selected()} expedition={current().expeditionPins.includes(selected())}

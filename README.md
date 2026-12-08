@@ -21,7 +21,7 @@ The Ark is a permanent marker independent of the party. Select a sector and use 
 
 Scroll or pinch over the map to zoom toward the pointer. Touchscreens zoom around the pinch. Drag to explore or select **Fit map** to see the full grid.
 
-Use the arrow beside **Map** to show or hide the campaign title. In portrait phone layouts the map opens closer to the selected sector.
+The campaign name appears in the top bar. The GM can rename it using the pencil beside it. In portrait phone layouts the map opens closer to the selected sector.
 
 ## Create a campaign map
 

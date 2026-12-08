@@ -1,5 +1,4 @@
 import { createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js";
-import type { JSX } from "@solidjs/web";
 import { Icon } from "./Icon";
 import { COLUMNS, sectorCoordinates, sectorIds, type Atlas, type Sector, type SectorPing, type Terrain, type View } from "./model";
 
@@ -99,7 +98,7 @@ function constrainCenter(center: number, mapSize: number, viewSize: number) {
 
 export function ZoneMap(props: {
   atlas: Atlas; view: View; selected: string; onSelect: (id: string) => void;
-  preview?: boolean; previewImage?: string; simple?: boolean; titleControl?: JSX.Element;
+  preview?: boolean; previewImage?: string; simple?: boolean;
   pings?: SectorPing[]; onPing?: () => void; pingDisabled?: boolean;
 }) {
   const [rawCamera, setCamera] = createSignal<Camera>();
@@ -349,10 +348,7 @@ export function ZoneMap(props: {
   return (
     <section class={props.preview ? "map-card map-preview min-w-0" : "map-card min-w-0"} aria-label={props.preview ? "Map preview" : "Interactive zone map"}>
       <div class="map-toolbar flex items-center justify-between gap-3">
-        <div class="map-toolbar-title flex items-center gap-2.5">
-          {props.titleControl}
-          <h2>{props.preview ? "Map preview" : "Map"}</h2>
-        </div>
+        <h2>{props.preview ? "Map preview" : "Map"}</h2>
         <div class="map-toolbar-actions">
           <Show when={!props.preview}>
             <button class="quiet-button ark-shortcut" type="button" title="Find the Ark on the map"

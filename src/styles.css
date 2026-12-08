@@ -27,8 +27,8 @@ button:disabled { opacity: .55; }
 
 .app-shell { width: min(100%, 1440px); margin-inline: auto; padding-inline: clamp(16px, 3vw, 40px); }
 .app-header { background: var(--surface); border-bottom: 1px solid var(--line); }
-.header-inner { min-height: 58px; }
-.brand-name { font-size: 1rem; font-weight: 650; white-space: nowrap; }
+.header-inner { min-height: 58px; padding-block: 6px; }
+.header-title { min-width: 0; font-size: 1rem; font-weight: 650; line-height: 1.2; overflow-wrap: anywhere; }
 .header-actions { flex-shrink: 0; }
 
 .button, .quiet-button, .icon-button {
@@ -63,11 +63,7 @@ button:disabled { opacity: .55; }
 .view-label { border-left: 1px solid var(--line); padding-left: .65rem; }
 
 .main-shell { padding-top: 24px; }
-.campaign-head, .creator-head { margin-bottom: 18px; }
-.campaign-title h1 { font-size: clamp(1.65rem, 3vw, 2.15rem); font-weight: 650; line-height: 1.15; overflow-wrap: anywhere; }
-.title-toggle svg { transform: rotate(90deg); }
-.title-toggle[aria-expanded="true"] svg { transform: rotate(-90deg); }
-.atlas-shell.title-collapsed { padding-top: 12px; }
+.creator-head { margin-bottom: 18px; font-size: clamp(1.65rem, 3vw, 2.15rem); font-weight: 650; line-height: 1.15; }
 .atlas-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(280px, 24vw, 338px); gap: 16px; align-items: start; }
 
 .map-card, .panel, .atlas-dialog {
@@ -245,8 +241,11 @@ button:disabled { opacity: .55; }
   .map-footer { padding-inline: .6rem; }
   .map-dimensions { display: none; }
 }
+@media (max-width: 420px) {
+  .share-button span { display: none; }
+}
 @media (max-width: 360px) {
-  .share-button span, .ping-button span { display: none; }
+  .ping-button span { display: none; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -255,7 +254,6 @@ button:disabled { opacity: .55; }
   }
   .button:not(:disabled):active, .quiet-button:active, .icon-button:not(:disabled):active,
   .zoom-controls button:not(:disabled):active { transform: scale(.97); }
-  .title-toggle svg { transition: transform 160ms ease-out; }
   .sector-hover { transition: opacity 140ms ease-out; }
   .progress-track > div { transition: width 240ms ease-out; }
   .sector-selected, [data-marker], .atlas-dialog[open]::backdrop { animation: fade-in 150ms ease-out; }

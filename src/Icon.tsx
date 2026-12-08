@@ -14,7 +14,6 @@ const paths = {
   check: "m5 12 4 4L19 6",
   close: "m6 6 12 12 M18 6 6 18",
   copy: "M8 8h12v13H8Z M16 8V3H4v13h4",
-  chevron: "m9 18 6-6-6-6",
 } as const;
 
 type IconName = keyof typeof paths;

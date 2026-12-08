@@ -169,7 +169,7 @@ export function MapCreator() {
         <a class="button secondary-button" href={previous ? `/gm/${previous}` : "/"}>Back to atlas</a>
       </AppHeader>
       <main class="app-shell main-shell creator-shell">
-        <div class="campaign-title creator-head"><h1>New map</h1></div>
+        <h1 class="creator-head">New map</h1>
 
         <div class="creator-layout">
           <form class="panel creator-fields" onSubmit={create}>
