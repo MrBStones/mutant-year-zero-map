@@ -17,7 +17,9 @@ Select a sector to edit its name, terrain, Rot level, field notes, or private GM
 
 The Ark is a permanent marker independent of the party. Select a sector and use **Set Ark here** to relocate it, or select **Ark** on the map toolbar to find it. Use **Pin sector** and **Unpin sector** to mark expedition destinations. Both markers appear for players through fog, while the sector’s terrain, artwork, and notes stay hidden until revealed.
 
-Use the arrow beside **Zone survey** to show or hide the campaign title. In portrait phone layouts the map opens closer to the selected sector. Drag to explore or select **Fit map** to see the full grid.
+Scroll or pinch over the map to zoom toward the pointer. Touchscreens zoom around the pinch. Drag to explore or select **Fit map** to see the full grid.
+
+Use the arrow beside **Map** to show or hide the campaign title. In portrait phone layouts the map opens closer to the selected sector.
 
 ## Create a campaign map
 

@@ -1,11 +1,6 @@
 import { Show } from "solid-js";
-import { Icon, type IconName } from "./Icon";
-import { type Atlas, type Sector, type Terrain, type View, type Visibility } from "./model";
-
-const terrainIcon: Record<Terrain, IconName> = {
-  "Ruins": "ruins", "Forest": "trees", "Marsh": "water", "Water": "water",
-  "Open ground": "hills", "Wasteland": "hills",
-};
+import { Icon } from "./Icon";
+import { type Atlas, type Sector, type View, type Visibility } from "./model";
 
 const statusText: Record<Visibility, string> = {
   hidden: "Uncharted", revealed: "Revealed", explored: "Explored",
@@ -15,7 +10,7 @@ function SectorBadges(props: { ark: boolean; expedition: boolean; party: boolean
   return (
     <Show when={props.ark || props.expedition || props.party}>
       <div class="sector-markers">
-        <Show when={props.ark}><span class="ark-label"><Icon name="ark" size={15} /> Ark home base</span></Show>
+        <Show when={props.ark}><span class="ark-label"><Icon name="ark" size={15} /> Ark</span></Show>
         <Show when={props.expedition}><span class="expedition-label"><Icon name="flag" size={15} /> Expedition pin</span></Show>
         <Show when={props.party}><span class="party-label"><i /> Party is here</span></Show>
       </div>
@@ -30,34 +25,26 @@ export function SectorPanel(props: {
 }) {
   return (
     <section class="panel sector-panel" aria-label="Sector details">
-      <div class="panel-head flex items-center justify-between">
-        <div class="panel-heading flex items-center gap-2"><Icon name="pin" size={17} /><h2>Sector details</h2></div>
-        <span class="sector-coordinate">{props.id}</span>
+      <div class="panel-head flex items-center justify-between gap-2">
+        <h2>Sector {props.id}</h2>
+        <Show when={props.view === "gm" && props.sector}>{(sector) => (
+          <button class="icon-button" type="button" aria-label="Edit sector details" title="Edit sector details"
+            onClick={() => props.onEdit(sector())}><Icon name="edit" size={16} /></button>
+        )}</Show>
       </div>
       <Show when={props.sector} fallback={
-        <div class="panel-body empty-sector">
-          <span class="empty-sector-icon"><Icon name="eyeOff" size={24} /></span>
-          <h3>Uncharted sector</h3>
+        <div class="panel-body">
+          <p class="sector-status status-hidden">Uncharted</p>
           <SectorBadges ark={props.ark} expedition={props.expedition} party={props.party} />
-          <p>Your GM will reveal this sector as you explore the Zone.</p>
         </div>
       }>{(area) => (
         <div class="panel-body">
-          <div class="sector-status-row flex items-center justify-between gap-2">
-            <span class={`sector-status status-${area().visibility}`}>
-              <i />
-              {statusText[area().visibility]}
-            </span>
-            <Show when={props.view === "gm"}>
-              <button class="icon-button" type="button" aria-label="Edit sector details" title="Edit sector details"
-                onClick={() => props.onEdit(area())}><Icon name="edit" size={16} /></button>
-            </Show>
-          </div>
-          <h3>{area().name || `Sector ${area().id}`}</h3>
+          <p class={`sector-status status-${area().visibility}`}>{statusText[area().visibility]}</p>
+          <Show when={area().name}><h3>{area().name}</h3></Show>
           <SectorBadges ark={props.ark} expedition={props.expedition} party={props.party} />
           <dl class="sector-facts">
-            <div><dt><Icon name={terrainIcon[area().terrain]} size={15} /> Terrain</dt><dd>{area().terrain}</dd></div>
-            <div><dt><Icon name="hazard" size={15} /> Rot level</dt><dd class={`rot-${area().rot.toLowerCase()}`}>{area().rot}</dd></div>
+            <div><dt>Terrain</dt><dd>{area().terrain}</dd></div>
+            <div><dt>Rot level</dt><dd class={`rot-${area().rot.toLowerCase()}`}>{area().rot}</dd></div>
           </dl>
           <Show when={area().description}>
             <div class="sector-description">
@@ -74,7 +61,6 @@ export function SectorPanel(props: {
                 <div class="visibility-actions">
                   <button class="button primary-button" type="button" disabled={props.busy}
                     onClick={() => props.onVisibility(area().visibility === "explored" ? "revealed" : "explored")}>
-                    <Icon name={area().visibility === "explored" ? "eye" : "check"} size={17} />
                     {area().visibility === "explored" ? "Mark revealed" : "Mark explored"}
                   </button>
                   <button class="icon-button secondary-button" type="button" disabled={props.busy}
@@ -84,12 +70,12 @@ export function SectorPanel(props: {
                 </div>
               }>
                 <button class="button primary-button w-full" type="button" disabled={props.busy}
-                  onClick={() => props.onVisibility("revealed")}><Icon name="eye" size={17} /> Reveal sector</button>
+                  onClick={() => props.onVisibility("revealed")}>Reveal sector</button>
               </Show>
               <button class="button secondary-button w-full" type="button" disabled={props.busy}
                 title={area().visibility === "hidden" ? "Moving here also reveals this sector" : undefined}
                 onClick={props.onParty}>
-                <Icon name="pin" size={17} /> {props.party ? "Remove party marker" : "Move party here"}
+                {props.party ? "Remove party marker" : "Move party here"}
               </button>
               <div class="marker-actions">
                 <button class="button secondary-button ark-label" type="button" disabled={props.busy || props.ark}

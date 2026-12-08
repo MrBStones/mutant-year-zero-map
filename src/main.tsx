@@ -8,11 +8,6 @@ import { Icon } from "./Icon";
 import { containsSector, ROT_LEVELS, TERRAINS, type Atlas, type Sector, type SectorUpdate, type View, type Visibility } from "./model";
 import { ProgressPanel, SectorPanel } from "./SectorPanel";
 import { ZoneMap } from "./ZoneMap";
-import "@fontsource/barlow/latin-400.css";
-import "@fontsource/barlow/latin-500.css";
-import "@fontsource/barlow/latin-600.css";
-import "@fontsource/barlow/latin-700.css";
-import "@fontsource/cormorant-garamond/latin-700.css";
 import "./styles.css";
 
 const roomPath = /^\/(gm|play)\/([a-f0-9]{32})\/?$/;
@@ -57,7 +52,7 @@ function AtlasApp() {
   });
   const selectedSector = createMemo(() => atlas()?.sectors.find((sector) => sector.id === selected()));
   const playerUrl = () => `${location.origin}/play/${atlas()?.id ?? ""}`;
-  const connectionText = () => ({ connecting: "Connecting", live: "Live sync", reconnecting: "Reconnecting" })[connection()];
+  const connectionText = () => ({ connecting: "Connecting", live: "Live", reconnecting: "Reconnecting" })[connection()];
   const titleToggleLabel = () => titleCollapsed() ? "Expand title" : "Collapse title";
 
   function toggleTitle() {
@@ -240,16 +235,18 @@ function AtlasApp() {
     <>
       <AppHeader>
         <Show when={atlas()}>
-          <div class="header-actions flex items-center gap-2 sm:gap-3">
-            <span class={`live-indicator ${connection()}`} role="status"><i />{connectionText()}</span>
-            <Show when={view === "gm"}>
+          <div class="header-actions flex items-center gap-2">
+            <span class={`live-indicator ${connection()}`} role="status">
+              <i aria-hidden="true" /><span class="connection-label">{connectionText()}</span>
+            </span>
+            <Show when={view === "gm"} fallback={<span class="view-label">Player view</span>}>
               <a class="button secondary-button new-map-link" href="/create" aria-label="New map">
                 <Icon name="plus" size={17} /><span>New map</span>
               </a>
               <a class="button secondary-button player-link" href={playerUrl()} target="_blank" rel="noopener noreferrer" aria-label="Open player view in a new tab">
                 <Icon name="eye" size={17} /><span>Player view</span>
               </a>
-              <button class="button primary-button share-button" type="button" onClick={() => openDialog({ mode: "share" })}>
+              <button class="button primary-button share-button" type="button" aria-label="Share map" onClick={() => openDialog({ mode: "share" })}>
                 <Icon name="link" size={17} /><span>Share map</span>
               </button>
             </Show>
@@ -260,7 +257,6 @@ function AtlasApp() {
       <main class={`app-shell main-shell atlas-shell${atlas() && titleCollapsed() ? " title-collapsed" : ""}`}>
         <Show when={atlas()} fallback={
           <div class="load-panel" aria-live="polite">
-            <Icon name="compass" size={32} />
             <Show when={loadError()} fallback={<p>Opening the atlas…</p>}>
               <h1>Atlas unavailable</h1><p>{loadError()}</p>
               <Show when={!route}>
@@ -281,7 +277,6 @@ function AtlasApp() {
                     onClick={() => openDialog({ mode: "title" })}><Icon name="edit" size={17} /></button>
                 </Show>
               </div>
-              <span class="role-pill"><Icon name={view === "gm" ? "compass" : "users"} size={16} />{view === "gm" ? "GM workspace" : "Player view"}</span>
             </div>
 
             <div class="atlas-layout">
@@ -302,10 +297,7 @@ function AtlasApp() {
                 <ProgressPanel atlas={current()} />
               </aside>
             </div>
-            <footer class="app-footer">
-              <span>ZONE ATLAS</span>
-              <span>Unofficial companion for Mutant: Year Zero</span>
-            </footer>
+            <footer class="app-footer">Unofficial map tool for Mutant: Year Zero</footer>
 
             <dialog ref={dialog} class="atlas-dialog" aria-labelledby="atlas-dialog-title" onCancel={(event) => { if (busy()) event.preventDefault(); }}>
               <div class="dialog-head flex items-center justify-between gap-4">

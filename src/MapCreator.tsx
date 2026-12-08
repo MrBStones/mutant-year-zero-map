@@ -3,17 +3,16 @@ import { AppHeader } from "./AppHeader";
 import { client, errorMessage } from "./api";
 import { campaignHistory, rememberCampaign, storedCampaign } from "./CampaignHistory";
 import { copenhagenGrid, copenhagenSectors, copenhagenStart } from "./copenhagen";
-import { Icon, type IconName } from "./Icon";
 import {
   containsSector, DEFAULT_ARK, DEFAULT_CUSTOM_GRID, MAX_GRID_SIZE, MAX_MAP_LENGTH, MAX_TILE_LENGTH,
   MIN_GRID_SIZE, sectorIds, type Atlas, type Grid, type MapSource,
 } from "./model";
 import { ZoneMap } from "./ZoneMap";
 
-const choices: { id: MapSource; title: string; detail: string; icon: IconName }[] = [
-  { id: "copenhagen", title: "Copenhagen", detail: "Harbour, lakes, and city landmarks", icon: "map" },
-  { id: "image", title: "Upload an image", detail: "Use your own PNG, JPEG, or WebP", icon: "image" },
-  { id: "blank", title: "Blank grid", detail: "Start with empty sectors", icon: "grid" },
+const choices: { id: MapSource; title: string }[] = [
+  { id: "copenhagen", title: "Copenhagen" },
+  { id: "image", title: "Upload an image" },
+  { id: "blank", title: "Blank grid" },
 ];
 const supportedImages = ["image/png", "image/jpeg", "image/webp"];
 const maxImageBytes = 15 * 1024 * 1024;
@@ -167,86 +166,75 @@ export function MapCreator() {
   return (
     <>
       <AppHeader>
-        <a class="button secondary-button" href={previous ? `/gm/${previous}` : "/"}><Icon name="compass" size={17} /> Back to atlas</a>
+        <a class="button secondary-button" href={previous ? `/gm/${previous}` : "/"}>Back to atlas</a>
       </AppHeader>
       <main class="app-shell main-shell creator-shell">
-        <div class="creator-head">
-          <p class="eyebrow"><span /> GM workspace</p>
-          <div class="campaign-title"><h1>Create a campaign map</h1></div>
-          <p>Choose a map, set your sector grid, and place the party’s starting point.</p>
-        </div>
+        <div class="campaign-title creator-head"><h1>New map</h1></div>
 
         <div class="creator-layout">
-          <form class="panel creator-form" onSubmit={create}>
-            <div class="panel-head flex items-center">
-              <div class="panel-heading flex items-center gap-2"><Icon name="layers" size={17} /><h2>Map setup</h2></div>
-            </div>
-            <div class="creator-fields">
-              <fieldset class="creator-source" disabled={busy()}>
-                <legend>Starting map</legend>
-                <div class="source-options">
-                  <For each={choices}>{(item) => (
-                    <label class="source-option">
-                      <input type="radio" name="source" value={item.id} checked={source() === item.id}
-                        onChange={() => choose(item.id)} />
-                      <span class="source-icon"><Icon name={item.icon} size={19} /></span>
-                      <span class="source-copy"><strong>{item.title}</strong><span>{item.detail}</span></span>
-                      <span class="source-radio" aria-hidden="true" />
-                    </label>
-                  )}</For>
-                </div>
-              </fieldset>
+          <form class="panel creator-fields" onSubmit={create}>
+            <fieldset class="creator-source" disabled={busy()}>
+              <legend>Map source</legend>
+              <div class="source-options">
+                <For each={choices}>{(item) => (
+                  <label class="source-option">
+                    <input type="radio" name="source" value={item.id} checked={source() === item.id}
+                      onChange={() => choose(item.id)} />
+                    {item.title}
+                  </label>
+                )}</For>
+              </div>
+            </fieldset>
 
-              <Show when={source() === "image"}>
-                <div class="upload-field">
-                  <label for="map-file">Map image</label>
-                  <input id="map-file" class="file-input" type="file" accept={supportedImages.join(",")} disabled={busy()}
-                    onChange={(event) => {
-                      const file = event.currentTarget.files?.[0];
-                      if (!file) return;
-                      event.currentTarget.value = "";
-                      setError("");
-                      void loadImage(file);
-                    }} />
-                  <p>{loadingImage() ? "Opening image…" : picked()?.name || "PNG, JPEG, or WebP up to 15 MB."}</p>
-                  <Show when={picked()}><p>The image is center-cropped to match the grid.</p></Show>
-                  <Show when={fileError()}><p class="action-error" role="alert">{fileError()}</p></Show>
-                </div>
-              </Show>
-
-              <label>Campaign name
-                <input name="title" class="creator-input" type="text" maxlength="80" required value={title()}
-                  placeholder="Name your Zone" disabled={busy()} onInput={(event) => {
-                    titleTouched = true;
-                    setTitle(event.currentTarget.value);
+            <Show when={source() === "image"}>
+              <div class="upload-field">
+                <label for="map-file">Map image</label>
+                <input id="map-file" class="file-input" type="file" accept={supportedImages.join(",")} disabled={busy()}
+                  onChange={(event) => {
+                    const file = event.currentTarget.files?.[0];
+                    if (!file) return;
+                    event.currentTarget.value = "";
                     setError("");
+                    void loadImage(file);
                   }} />
-              </label>
-              <Show when={source() !== "copenhagen"} fallback={
-                <div class="preset-grid"><Icon name="grid" size={17} /><span>Sector grid</span><strong>{copenhagenGrid.columns} × {copenhagenGrid.rows}</strong></div>
-              }>
-                <div class="creator-grid-fields">
-                  <label>Columns<input class="creator-input" type="number" min={MIN_GRID_SIZE} max={MAX_GRID_SIZE} required
-                    value={columns()} disabled={busy()} onInput={(event) => setColumns(event.currentTarget.value)} /></label>
-                  <label>Rows<input class="creator-input" type="number" min={MIN_GRID_SIZE} max={MAX_GRID_SIZE} required
-                    value={rows()} disabled={busy()} onInput={(event) => setRows(event.currentTarget.value)} /></label>
-                </div>
-                <p class="creator-hint">About {Math.round(grid().columns * 1.609)} × {Math.round(grid().rows * 1.609)} km at one mile per sector.</p>
-              </Show>
-              <label>Starting sector
-                <select class="creator-input" disabled={busy()} onChange={(event) => setStart(event.currentTarget.value || null)}>
-                  <option value="" selected={!party()}>No starting sector</option>
-                  <For each={startOptions()} keyed={(option) => option.id}>{(option) => (
-                    <option value={option().id} selected={option().id === party()}>{option().label}</option>
-                  )}</For>
-                </select>
-              </label>
-              <p class="creator-hint">Select a sector on the preview or in the list. Other sectors start under fog.</p>
-              <Show when={error()}><p class="action-error" role="alert">{error()}</p></Show>
-              <button class="button primary-button create-campaign" type="submit" disabled={busy() || loadingImage()}>
-                <Icon name="plus" size={18} /> {busy() ? "Creating campaign…" : "Create campaign"}
-              </button>
-            </div>
+                <p>{loadingImage() ? "Opening image…" : picked()?.name || "PNG, JPEG, or WebP up to 15 MB."}</p>
+                <Show when={picked()}><p>The image is center-cropped to match the grid.</p></Show>
+                <Show when={fileError()}><p class="action-error" role="alert">{fileError()}</p></Show>
+              </div>
+            </Show>
+
+            <label>Campaign name
+              <input name="title" class="creator-input" type="text" maxlength="80" required value={title()}
+                disabled={busy()} onInput={(event) => {
+                  titleTouched = true;
+                  setTitle(event.currentTarget.value);
+                  setError("");
+                }} />
+            </label>
+            <Show when={source() !== "copenhagen"} fallback={
+              <div class="preset-grid"><span>Sector grid</span><strong>{copenhagenGrid.columns} × {copenhagenGrid.rows}</strong></div>
+            }>
+              <div class="creator-grid-fields">
+                <label>Columns<input class="creator-input" type="number" min={MIN_GRID_SIZE} max={MAX_GRID_SIZE} required
+                  value={columns()} disabled={busy()} onInput={(event) => setColumns(event.currentTarget.value)} /></label>
+                <label>Rows<input class="creator-input" type="number" min={MIN_GRID_SIZE} max={MAX_GRID_SIZE} required
+                  value={rows()} disabled={busy()} onInput={(event) => setRows(event.currentTarget.value)} /></label>
+              </div>
+              <p class="creator-hint">About {Math.round(grid().columns * 1.609)} × {Math.round(grid().rows * 1.609)} km at one mile per sector.</p>
+            </Show>
+            <label>Starting sector
+              <select class="creator-input" disabled={busy()} onChange={(event) => setStart(event.currentTarget.value || null)}>
+                <option value="" selected={!party()}>No starting sector</option>
+                <For each={startOptions()} keyed={(option) => option.id}>{(option) => (
+                  <option value={option().id} selected={option().id === party()}>{option().label}</option>
+                )}</For>
+              </select>
+            </label>
+            <p class="creator-hint">Select a sector on the preview or in the list. Other sectors start under fog.</p>
+            <Show when={error()}><p class="action-error" role="alert">{error()}</p></Show>
+            <button class="button primary-button create-campaign" type="submit" disabled={busy() || loadingImage()}>
+              {busy() ? "Creating campaign…" : "Create campaign"}
+            </button>
           </form>
 
           <div class="creator-preview">
@@ -254,7 +242,7 @@ export function MapCreator() {
               previewImage={source() === "image" ? picked()?.url : undefined} simple={source() !== "copenhagen"}
               onSelect={(id) => { if (!busy()) setStart(id); }} />
             <Show when={source() === "copenhagen"}>
-              <p class="preview-source"><Icon name="map" size={17} /> Schematic map of Copenhagen. Landmark positions are approximate.</p>
+              <p class="preview-source">Approximate landmark locations.</p>
             </Show>
           </div>
         </div>
@@ -263,7 +251,7 @@ export function MapCreator() {
           <section class="panel recent-campaigns" aria-label="Recent campaigns">
             <h2>Recent campaigns</h2>
             <ul><For each={recent}>{(campaign) => (
-              <li><a href={`/gm/${campaign.id}`}><Icon name="map" size={16} />{campaign.title}</a></li>
+              <li><a href={`/gm/${campaign.id}`}>{campaign.title}</a></li>
             )}</For></ul>
           </section>
         </Show>
