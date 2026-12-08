@@ -15,6 +15,7 @@
   --accent: #d7bc82;
   --accent-hover: #e8ce98;
   --green: #afc8a9;
+  --ping: #95ddd8;
   --fog: #343a35;
   --map-frame: #272d28;
 }
@@ -78,6 +79,7 @@ button:disabled { opacity: .55; }
 .map-toolbar h2, .panel-head h2, .progress-title h2, .recent-campaigns h2 { font-size: .9375rem; font-weight: 650; }
 .map-toolbar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .map-stage, .map-frame { background: var(--map-frame); fill: var(--map-frame); }
+.map-stage { position: relative; }
 .zone-map { display: block; width: 100%; touch-action: none; user-select: none; cursor: grab; }
 .zone-map.dragging, .zone-map.dragging .sector-hit { cursor: grabbing; }
 .zone-map.tall-grid { width: min(100%, calc(72vh * var(--map-aspect))); margin-inline: auto; }
@@ -90,6 +92,13 @@ button:disabled { opacity: .55; }
 .sector-hit { cursor: pointer; outline: none; }
 .sector-hit:hover .sector-hover, .sector-hit:focus-visible .sector-hover { opacity: .15; }
 .sector-hit:focus-visible .sector-selected { stroke: #fff3ca; stroke-dasharray: 4 2; }
+.sector-ping { fill: none; stroke: var(--ping); stroke-width: 3; }
+.sector-ping rect { stroke-dasharray: 7 4; }
+.sector-ping-dot { fill: var(--ping); stroke: var(--map-frame); stroke-width: 2; }
+.sector-ping-ring { opacity: 0; transform-box: fill-box; transform-origin: center; }
+.ping-button, .ping-shortcut { color: var(--ping); }
+.ping-button:not(:disabled):hover, .ping-shortcut:hover { color: var(--ping); border-color: var(--ping); }
+.ping-shortcut { position: absolute; top: 8px; right: 8px; background: var(--surface); }
 
 .zoom-controls { display: flex; border: 1px solid var(--control-line); border-radius: 4px; }
 .zoom-controls button { display: grid; place-items: center; width: 32px; height: 32px; }
@@ -232,11 +241,12 @@ button:disabled { opacity: .55; }
     white-space: nowrap;
   }
   .map-toolbar { flex-wrap: wrap; gap: 4px 8px; padding-inline: 8px; }
+  .map-toolbar-actions:has(.ping-button) .ark-shortcut svg { display: none; }
   .map-footer { padding-inline: .6rem; }
   .map-dimensions { display: none; }
 }
 @media (max-width: 360px) {
-  .share-button span { display: none; }
+  .share-button span, .ping-button span { display: none; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -250,6 +260,7 @@ button:disabled { opacity: .55; }
   .progress-track > div { transition: width 240ms ease-out; }
   .sector-selected, [data-marker], .atlas-dialog[open]::backdrop { animation: fade-in 150ms ease-out; }
   .atlas-dialog[open], .toast { animation: surface-in 180ms ease-out; }
+  .sector-ping-ring { animation: ping-ring 700ms ease-out; }
 
   @keyframes fade-in {
     from { opacity: 0; }
@@ -258,5 +269,9 @@ button:disabled { opacity: .55; }
   @keyframes surface-in {
     from { opacity: 0; transform: translateY(5px); }
     to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes ping-ring {
+    from { opacity: 1; transform: scale(.65); }
+    to { opacity: 0; transform: scale(1.45); }
   }
 }

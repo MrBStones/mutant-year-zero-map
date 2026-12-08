@@ -39,6 +39,9 @@ export type MapSource = (typeof MAP_SOURCES)[number];
 export type CampaignSource = MapSource | "northern-reach";
 export const DEFAULT_ARK = { "northern-reach": "D4", copenhagen: "E4", image: "A1", blank: "A1" } satisfies Record<CampaignSource, string>;
 export type View = "gm" | "player";
+export const PING_DURATION_MS = 12_000;
+export const PING_COOLDOWN_MS = 750;
+export type SectorPing = { type: "ping"; sender: string; sector: string };
 export type MapStroke = { kind: "river" | "stream" | "road" | "trail" | "ridge" | "water-area" | "park-area"; path: string };
 
 export type Sector = {
@@ -64,6 +67,8 @@ export type Atlas = {
   source: CampaignSource;
   sectors: Sector[];
 };
+
+export type LiveMessage = Atlas | SectorPing;
 
 export type SectorUpdate = Partial<
   Pick<Sector, "name" | "terrain" | "rot" | "visibility" | "description" | "gmNotes"> & { pinned: boolean }

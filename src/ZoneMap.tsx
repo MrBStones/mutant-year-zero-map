@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Icon } from "./Icon";
-import { COLUMNS, sectorCoordinates, sectorIds, type Atlas, type Sector, type Terrain, type View } from "./model";
+import { COLUMNS, sectorCoordinates, sectorIds, type Atlas, type Sector, type SectorPing, type Terrain, type View } from "./model";
 
 const LEFT = 28;
 const TOP = 24;
@@ -100,6 +100,7 @@ function constrainCenter(center: number, mapSize: number, viewSize: number) {
 export function ZoneMap(props: {
   atlas: Atlas; view: View; selected: string; onSelect: (id: string) => void;
   preview?: boolean; previewImage?: string; simple?: boolean; titleControl?: JSX.Element;
+  pings?: SectorPing[]; onPing?: () => void; pingDisabled?: boolean;
 }) {
   const [rawCamera, setCamera] = createSignal<Camera>();
   const [viewportAspect, setViewportAspect] = createSignal<number>();
@@ -151,6 +152,8 @@ export function ZoneMap(props: {
   let cameraAnimation: { target: Camera; frameId: number } | undefined;
   const byId = createMemo(() => new Map(props.atlas.sectors.map((sector) => [sector.id, sector])));
   const expeditionPins = createMemo(() => new Set(props.atlas.expeditionPins));
+  const pingsBySector = createMemo(() => new Map(props.pings?.map((ping) => [ping.sector, ping])));
+  const latestPingSector = () => props.pings?.at(-1)?.sector;
 
   function observeViewport(element: SVGSVGElement) {
     svg = element;
@@ -317,6 +320,11 @@ export function ZoneMap(props: {
     }
   }
 
+  function showSector(id: string) {
+    focusSector(id, true);
+    props.onSelect(id);
+  }
+
   function keyboard(event: KeyboardEvent, id: string) {
     if (event.key === " " || event.key === "Enter") {
       event.preventDefault();
@@ -348,11 +356,14 @@ export function ZoneMap(props: {
         <div class="map-toolbar-actions">
           <Show when={!props.preview}>
             <button class="quiet-button ark-shortcut" type="button" title="Find the Ark on the map"
-              aria-label={`Find the Ark in sector ${props.atlas.ark}`} onClick={() => {
-                focusSector(props.atlas.ark, true);
-                props.onSelect(props.atlas.ark);
-              }}>
+              aria-label={`Find the Ark in sector ${props.atlas.ark}`} onClick={() => showSector(props.atlas.ark)}>
               <Icon name="ark" size={17} /> Ark <span>{props.atlas.ark}</span>
+            </button>
+          </Show>
+          <Show when={props.onPing}>
+            <button class="quiet-button ping-button" type="button" title={`Ping sector ${props.selected}`}
+              aria-label={`Ping sector ${props.selected}`} disabled={props.pingDisabled} onClick={() => props.onPing?.()}>
+              <Icon name="ping" size={17} /> <span>Ping</span>
             </button>
           </Show>
           <Show when={props.view === "gm" && !props.preview}>
@@ -410,6 +421,7 @@ export function ZoneMap(props: {
               const party = () => id === props.atlas.party;
               const ark = () => id === props.atlas.ark;
               const expedition = () => expeditionPins().has(id);
+              const ping = () => pingsBySector().get(id);
               const hasMarker = () => party() || ark() || expedition();
               const label = () => {
                 const name = hidden() ? "" : sector()?.name;
@@ -421,7 +433,7 @@ export function ZoneMap(props: {
               return (
                 <g class="sector-hit" transform={`translate(${x} ${y})`} data-sector={id}
                   role="button" tabindex={id === (props.selected || ids()[0]) ? 0 : -1} aria-pressed={selected() ? "true" : "false"}
-                  aria-label={`Sector ${id}: ${sector()?.name || (hidden() ? "Uncharted" : sector()?.terrain)}${ark() ? ", the Ark" : ""}${party() ? ", party location" : ""}${expedition() ? ", expedition pin" : ""}`}
+                  aria-label={`Sector ${id}: ${sector()?.name || (hidden() ? "Uncharted" : sector()?.terrain)}${ark() ? ", the Ark" : ""}${party() ? ", party location" : ""}${expedition() ? ", expedition pin" : ""}${ping() ? ", player ping" : ""}`}
                   onClick={(event) => { if (!moved || event.detail === 0) props.onSelect(id); }}
                   onKeyDown={(event) => keyboard(event, id)}>
                   <g clip-path="url(#sector-clip)">
@@ -459,11 +471,25 @@ export function ZoneMap(props: {
                   <Show when={selected()}>
                     <rect x="1.5" y="1.5" width="97" height="97" class="sector-selected" pointer-events="none" />
                   </Show>
+                  <Show when={ping()} keyed>{(activePing) => (
+                    <g class="sector-ping" data-ping={activePing.sector} aria-hidden="true" pointer-events="none">
+                      <rect x="5" y="5" width="90" height="90" rx="3" />
+                      <circle class="sector-ping-ring" cx="50" cy="50" r="29" />
+                      <circle class="sector-ping-dot" cx="82" cy="18" r="5" />
+                    </g>
+                  )}</Show>
                 </g>
               );
             }}</For>
           </g>
         </svg>
+        <Show when={latestPingSector()}>{(sector) => (
+          <button class="quiet-button ping-shortcut" type="button" aria-label={`Go to player ping in sector ${sector()}`}
+            onClick={() => showSector(sector())}>
+            <Icon name="ping" size={16} /> Player ping · {sector()}
+          </button>
+        )}</Show>
+        <div class="sr-only" role="status">{latestPingSector() && `Player ping in sector ${latestPingSector()}`}</div>
       </div>
       <div class="map-footer flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <Show when={props.preview} fallback={

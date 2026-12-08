@@ -13,7 +13,9 @@ bun run dev
 
 Open [the development app](http://localhost:5173). Vite serves the UI on port 5173 and the Bun server handles WebSockets on port 3000 by default. The first visit creates a campaign and opens its GM workspace. The same browser profile returns to it on later visits. The GM bookmark locates the campaign, and a browser cookie grants editing access. Keep that browser profile for the campaign.
 
-Select a sector to edit its name, terrain, Rot level, field notes, or private GM notes. Reveal, hide, or mark sectors explored, and move the party marker as needed. Moving the party to an uncharted sector reveals it. Hiding the occupied sector removes the marker. Use **Fog overlay** to inspect the full map in the GM workspace. Use **Share map** to copy the read-only player link. Players can select sectors, pinch or button-zoom, and pan a zoomed map. Changes arrive without refreshing the page.
+Select a sector to edit its name, terrain, Rot level, field notes, or private GM notes. Reveal, hide, or mark sectors explored, and move the party marker as needed. Moving the party to an uncharted sector reveals it. Hiding the occupied sector removes the marker. Use **Fog overlay** to inspect the full map in the GM workspace. Use **Share map** to copy the player link. Changes arrive without refreshing the page.
+
+Players can select any sector and use **Ping** in the map toolbar to highlight it for the GM and other players who are connected. Pings show through fog and clear after 12 seconds. Click the **Player ping** notice to jump to that sector.
 
 The Ark is a permanent marker independent of the party. Select a sector and use **Set Ark here** to relocate it, or select **Ark** on the map toolbar to find it. Use **Pin sector** and **Unpin sector** to mark expedition destinations. Both markers appear for players through fog, while the sector’s terrain, artwork, and notes stay hidden until revealed.
 

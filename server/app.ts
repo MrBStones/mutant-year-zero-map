@@ -4,8 +4,8 @@ import { Elysia, t } from "elysia";
 import { copenhagenGrid, copenhagenSectors } from "../src/copenhagen";
 import {
   containsSector, DEFAULT_ARK, DEFAULT_GRID, MAP_SOURCES, MAX_GRID_SIZE, MAX_MAP_LENGTH, MAX_TILE_LENGTH,
-  MIN_GRID_SIZE, ROT_LEVELS, SECTOR_ID_PATTERN, TERRAINS, VISIBILITIES, sectorIds,
-  type Atlas, type Grid, type View,
+  MIN_GRID_SIZE, PING_COOLDOWN_MS, ROT_LEVELS, SECTOR_ID_PATTERN, TERRAINS, VISIBILITIES, sectorIds,
+  type Atlas, type Grid, type LiveMessage, type SectorPing, type View,
 } from "../src/model";
 import { campaigns, openDatabase, sectors } from "./db";
 import { startingSectors, strokesFor } from "./terrain";
@@ -27,7 +27,7 @@ const cookieAge = 60 * 60 * 24 * 365;
 
 export function createApp(options: { dbPath: string; origin?: string; assets?: string; dev?: boolean }) {
   const { db, sqlite } = openDatabase(options.dbPath);
-  const listeners = new Map<string, { id: string; view: View; send: (atlas: Atlas) => void }>();
+  const listeners = new Map<string, { id: string; view: View; lastPingAt: number; send: (message: LiveMessage) => void }>();
   type Campaign = typeof campaigns.$inferSelect;
 
   function room(id: string) {
@@ -269,6 +269,7 @@ export function createApp(options: { dbPath: string; origin?: string; assets?: s
       .ws("/zones/:id/live", {
         params: roomParams,
         query: t.Object({ view: role }),
+        body: t.Object({ sector: sectorId }, { additionalProperties: false }),
         beforeHandle({ params: { id }, query, cookie, request, status }) {
           const campaign = room(id);
           if (!campaign) return status(404, { message: "Campaign not found." });
@@ -280,8 +281,20 @@ export function createApp(options: { dbPath: string; origin?: string; assets?: s
           const { params: { id }, query: { view } } = ws.data;
           const campaign = room(id);
           if (!campaign) return ws.close(1008);
-          listeners.set(ws.id, { id, view, send: (atlas) => { ws.send(atlas); } });
+          listeners.set(ws.id, { id, view, lastPingAt: 0, send: (message) => { ws.send(message); } });
           ws.send(snapshot(campaign, view));
+        },
+        message(ws, { sector }) {
+          const sender = listeners.get(ws.id);
+          const now = Date.now();
+          if (!sender || sender.view !== "player" || now - sender.lastPingAt < PING_COOLDOWN_MS) return;
+          const campaign = room(sender.id);
+          if (!campaign || !containsSector(campaign, sector)) return;
+          sender.lastPingAt = now;
+          const ping: SectorPing = { type: "ping", sender: ws.id, sector };
+          for (const listener of listeners.values()) {
+            if (listener.id === sender.id) listener.send(ping);
+          }
         },
         close(ws) {
           listeners.delete(ws.id);

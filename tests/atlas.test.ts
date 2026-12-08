@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../server/app";
-import type { Atlas } from "../src/model";
+import type { Atlas, LiveMessage } from "../src/model";
 
 function start(dbPath: string) {
   const app = createApp({ dbPath }).listen({ hostname: "127.0.0.1", port: 0 });
@@ -14,24 +14,24 @@ function start(dbPath: string) {
 
 const BunWebSocket = WebSocket as typeof WebSocket & { new (url: string, options: Bun.WebSocketOptions): WebSocket };
 
-function observe(url: string, id: string, view: "gm" | "player", cookie?: string) {
+function observe<Message = Atlas>(url: string, id: string, view: "gm" | "player", cookie?: string) {
   const socket = new BunWebSocket(`${url.replace("http:", "ws:")}/api/zones/${id}/live?view=${view}`, {
     headers: cookie ? { cookie } : {},
   });
-  const queue: Atlas[] = [];
-  const waiting: ((value: Atlas) => void)[] = [];
+  const queue: Message[] = [];
+  const waiting: ((value: Message) => void)[] = [];
   socket.addEventListener("message", (event) => {
-    const atlas = JSON.parse(String(event.data)) as Atlas;
+    const message = JSON.parse(String(event.data)) as Message;
     const next = waiting.shift();
-    if (next) next(atlas);
-    else queue.push(atlas);
+    if (next) next(message);
+    else queue.push(message);
   });
   return {
     socket,
     next: () => {
       if (queue.length) return Promise.resolve(queue.shift()!);
-      return new Promise<Atlas>((resolve, reject) => {
-        const timeout = setTimeout(() => reject(new Error(`Timed out waiting for ${view} snapshot`)), 1500);
+      return new Promise<Message>((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error(`Timed out waiting for a ${view} message`)), 1500);
         waiting.push((value) => {
           clearTimeout(timeout);
           resolve(value);
@@ -40,6 +40,48 @@ function observe(url: string, id: string, view: "gm" | "player", cookie?: string
     },
   };
 }
+
+test("player sector pings reach their live campaign without revealing fog or editing the map", async () => {
+  const { app, url } = start(":memory:");
+  const sockets: WebSocket[] = [];
+  try {
+    const api = treaty<typeof app>(url).api.zones;
+    const created = await api.post();
+    const id = created.data!.id;
+    const other = (await api.post()).data!.id;
+    const cookie = created.response.headers.get("set-cookie")!.split(";")[0];
+    const gm = observe<LiveMessage>(url, id, "gm", cookie);
+    const sender = observe<LiveMessage>(url, id, "player");
+    const teammate = observe<LiveMessage>(url, id, "player");
+    const otherRoom = observe<LiveMessage>(url, other, "player");
+    sockets.push(gm.socket, sender.socket, teammate.socket, otherRoom.socket);
+    const [, initial] = await Promise.all([gm.next(), sender.next(), teammate.next(), otherRoom.next()]);
+    if (!("sectors" in initial)) throw new Error("Expected the initial player snapshot");
+
+    gm.socket.send(JSON.stringify({ sector: "A1" }));
+    sender.socket.send(JSON.stringify({ sector: "J2" }));
+    sender.socket.send(JSON.stringify({ sector: "H2" }));
+    sender.socket.send(JSON.stringify({ sector: "H3" }));
+    const ping = await gm.next();
+    expect(ping).toEqual({ type: "ping", sender: expect.any(String), sector: "H2" });
+    expect(await sender.next()).toEqual(ping);
+    expect(await teammate.next()).toEqual(ping);
+
+    teammate.socket.send(JSON.stringify({ sector: "B3" }));
+    expect(await gm.next()).toEqual({ type: "ping", sender: expect.any(String), sector: "B3" });
+
+    otherRoom.socket.send(JSON.stringify({ sector: "I7" }));
+    expect(await otherRoom.next()).toEqual({ type: "ping", sender: expect.any(String), sector: "I7" });
+
+    const after = await api({ id }).get({ query: { view: "player" } });
+    expect(after.data).toEqual(initial);
+    expect(after.data?.sectors.some(({ id: sector }) => sector === "H2")).toBe(false);
+    expect((await api({ id }).sectors({ sector: "H2" }).patch({ visibility: "revealed" })).status).toBe(403);
+  } finally {
+    for (const socket of sockets) socket.close();
+    await app.stop(true);
+  }
+});
 
 test("fog, notes and party changes sync by role and survive a restart", async () => {
   const dir = mkdtempSync(join(tmpdir(), "zone-atlas-test-"));

@@ -5,7 +5,10 @@ import { client, errorMessage, liveClient } from "./api";
 import { rememberCampaign, storedCampaign } from "./CampaignHistory";
 import { MapCreator } from "./MapCreator";
 import { Icon } from "./Icon";
-import { containsSector, ROT_LEVELS, TERRAINS, type Atlas, type Sector, type SectorUpdate, type View, type Visibility } from "./model";
+import {
+  containsSector, PING_COOLDOWN_MS, PING_DURATION_MS, ROT_LEVELS, TERRAINS,
+  type Atlas, type Sector, type SectorPing, type SectorUpdate, type View, type Visibility,
+} from "./model";
 import { ProgressPanel, SectorPanel } from "./SectorPanel";
 import { ZoneMap } from "./ZoneMap";
 import "./styles.css";
@@ -33,6 +36,8 @@ function AtlasApp() {
   const [titleCollapsed, setTitleCollapsed] = createSignal(initialTitleCollapsed());
   const [connection, setConnection] = createSignal<Connection>("connecting");
   const [loadError, setLoadError] = createSignal("");
+  const [pings, setPings] = createSignal<SectorPing[]>([]);
+  const [pingCoolingDown, setPingCoolingDown] = createSignal(false);
   const [actionError, setActionError] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [edit, setEdit] = createSignal<EditState>({ mode: "share" });
@@ -43,6 +48,8 @@ function AtlasApp() {
   let socket: ReturnType<ReturnType<typeof liveClient>["live"]["subscribe"]> | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  let pingCooldownTimer: ReturnType<typeof setTimeout> | undefined;
+  const pingTimers = new Map<string, ReturnType<typeof setTimeout>>();
   let stopped = false;
   let attempts = 0;
 
@@ -69,12 +76,34 @@ function AtlasApp() {
     });
   }
 
+  function receivePing(ping: SectorPing) {
+    setPings((current) => [...current.filter(({ sender }) => sender !== ping.sender), ping]);
+    clearTimeout(pingTimers.get(ping.sender));
+    pingTimers.set(ping.sender, setTimeout(() => {
+      pingTimers.delete(ping.sender);
+      setPings((current) => current.filter(({ sender }) => sender !== ping.sender));
+    }, PING_DURATION_MS));
+  }
+
+  function pingSector() {
+    if (view !== "player" || socket?.ws.readyState !== WebSocket.OPEN || pingCoolingDown()) return;
+    socket.send({ sector: selected() });
+    setPingCoolingDown(true);
+    // Let the server's cooldown elapse even if the previous message took longer to arrive.
+    pingCooldownTimer = setTimeout(() => setPingCoolingDown(false), PING_COOLDOWN_MS + 250);
+  }
+
   function connect(id: string) {
     if (stopped) return;
     const next = liveClient({ id }).live.subscribe({ query: { view } });
     socket = next;
     next.subscribe(({ data }) => {
-      if (socket !== next || stopped || !data || typeof data !== "object" || !("sectors" in data)) return;
+      if (socket !== next || stopped || !data || typeof data !== "object") return;
+      if ("type" in data && data.type === "ping") {
+        receivePing(data as SectorPing);
+        return;
+      }
+      if (!("sectors" in data)) return;
       applySnapshot(data as Atlas);
       attempts = 0;
       setConnection("live");
@@ -227,6 +256,8 @@ function AtlasApp() {
     stopped = true;
     clearTimeout(retry);
     clearTimeout(noticeTimer);
+    clearTimeout(pingCooldownTimer);
+    for (const timer of pingTimers.values()) clearTimeout(timer);
     socket?.close();
   });
   queueMicrotask(() => { if (!stopped) void load(); });
@@ -281,6 +312,8 @@ function AtlasApp() {
 
             <div class="atlas-layout">
               <ZoneMap atlas={current()} view={view} selected={selected()} onSelect={(id) => { setSelected(id); setActionError(""); }}
+                pings={pings()} onPing={view === "player" ? pingSector : undefined}
+                pingDisabled={connection() !== "live" || pingCoolingDown()}
                 titleControl={
                   <button class="icon-button title-toggle" type="button" aria-controls="campaign-heading"
                     aria-expanded={titleCollapsed() ? "false" : "true"} aria-label={titleToggleLabel()}
@@ -328,7 +361,7 @@ function AtlasApp() {
                   </div>
                 </form>
               }>
-                <p class="share-description">Anyone with this link can follow the revealed map and markers live.</p>
+                <p class="share-description">Anyone with this link can follow the revealed map and send pings.</p>
                 <label class="editor-fields">Player link <input type="url" value={playerUrl()} readonly onFocus={(event) => event.currentTarget.select()} /></label>
                 <Show when={dialogError()}><p class="action-error" role="alert">{dialogError()}</p></Show>
                 <div class="dialog-actions">
